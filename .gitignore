@@ -2,6 +2,10 @@
 .archive/
 .backups/
 
-# Dependencies and builds
+# Dependencies, builds and test output
 node_modules/
 dist/
+test-results/
+playwright-report/
+.vite/
+.env*

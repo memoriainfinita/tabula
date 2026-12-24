@@ -1,0 +1,159 @@
+// Changes to a board. Each returns a new board and leaves the old one as it was: undo keeps the old ones.
+import { boundsOf, estimateHeight, PIN_Y, type Point } from './geometry.ts';
+import { MAX_SIDE, MIN_BOARD, newId, type Board, type ImageMeta, type Photo, type Piece, type Thread } from './types.ts';
+
+export const THREAD_RED = '#c4242c';
+export const THREAD_COLORS = [THREAD_RED, '#2f6690', '#e0a526', '#3f7d4e', '#f1ede2', '#26231f'] as const;
+export const NOTE_COLORS = ['#f5d65b', '#f0a3ac', '#9fd0cf', '#bcd58a', '#f3efe4', '#e9b07a'] as const;
+export const ZONE_COLORS = ['#6f8f8a', '#b88f6a', '#8c7f9e', '#7f9a68', '#d8d2c2', '#4a5557'] as const;
+
+type Ids = ReadonlySet<string>;
+
+export const emptyBoard = (title: string): Board => ({
+  id: newId(), title, w: 1800, h: 1050, material: { kind: 'cork' }, pieces: [], threads: [],
+});
+
+export const topZ = (b: Board): number => b.pieces.reduce((z, p) => Math.max(z, p.z), 0) + 1;
+
+const jitter = (n: number) => (Math.random() - 0.5) * 2 * n;
+
+const hang = (b: Board, at: Point, w: number) => ({
+  id: newId(), x: at.x, y: at.y, w, r: Math.round(jitter(2.5) * 10) / 10, z: topZ(b), at: 0.5, fix: 'pin' as const,
+});
+
+export const makeNote = (b: Board, at: Point, text = ''): Piece => ({ ...hang(b, at, 220), type: 'note', text, color: NOTE_COLORS[0] });
+export const makeClip = (b: Board, at: Point): Piece => ({ ...hang(b, at, 400), type: 'clip', title: '', text: '' });
+export const makeSwatch = (b: Board, at: Point): Piece => ({ ...hang(b, at, 136), type: 'swatch', text: '', color: '#b5532f' });
+export const makeZone = (b: Board, at: Point): Piece => ({
+  ...hang(b, { x: at.x - 260, y: at.y - 60 }, 520), r: 0, at: 0, fix: 'none', type: 'zone', text: '', color: ZONE_COLORS[0], h: 380,
+});
+export const makePhoto = (b: Board, at: Point, image: ImageMeta, w = 300): Piece => ({
+  ...hang(b, at, w), type: 'photo', image: image.id, ratio: image.w / image.h, frame: true, text: '', alt: '',
+});
+
+export function clampToBoard<T extends Piece>(b: Board, p: T): T {
+  const low = p.type === 'zone' ? { x: 20 - p.w, y: 20 - p.h } : { x: 20, y: 20 };
+  const x = Math.min(b.w - 20, Math.max(low.x, p.x));
+  const y = Math.min(b.h - 20, Math.max(low.y, p.y));
+  return x === p.x && y === p.y ? p : { ...p, x, y };
+}
+
+export const addPieces = (b: Board, pieces: Piece[]): Board => ({ ...b, pieces: [...b.pieces, ...pieces.map((p) => clampToBoard(b, p))] });
+
+export const updatePieces = (b: Board, ids: Ids, change: (p: Piece) => Piece): Board => ({
+  ...b, pieces: b.pieces.map((p) => (ids.has(p.id) ? clampToBoard(b, change(p)) : p)),
+});
+
+/** Takes pieces off the board, and the threads tied to them. */
+export const removePieces = (b: Board, ids: Ids): Board => ({
+  ...b, pieces: b.pieces.filter((p) => !ids.has(p.id)), threads: b.threads.filter((t) => !ids.has(t.a) && !ids.has(t.b)),
+});
+
+export function raise(b: Board, ids: Ids): Board {
+  let z = topZ(b);
+  const next = new Map(b.pieces.filter((p) => ids.has(p.id)).sort((p, q) => p.z - q.z).map((p) => [p.id, z++]));
+  return next.size ? { ...b, pieces: b.pieces.map((p) => (next.has(p.id) ? { ...p, z: next.get(p.id)! } : p)) } : b;
+}
+
+export function lower(b: Board, ids: Ids): Board {
+  const sorted = [...b.pieces].sort((p, q) => p.z - q.z);
+  const next = new Map([...sorted.filter((p) => ids.has(p.id)), ...sorted.filter((p) => !ids.has(p.id))].map((p, i) => [p.id, i]));
+  return { ...b, pieces: b.pieces.map((p) => ({ ...p, z: next.get(p.id)! })) };
+}
+
+/** Joins two pieces. Two pieces share one thread at most. */
+export function tie(b: Board, a: string, c: string, color: string = THREAD_RED): { board: Board; id: string } | null {
+  if (a === c) return null;
+  const old = b.threads.find((t) => (t.a === a && t.b === c) || (t.a === c && t.b === a));
+  if (old) return { board: b, id: old.id };
+  const thread: Thread = { id: newId(), a, b: c, color, label: '' };
+  return { board: { ...b, threads: [...b.threads, thread] }, id: thread.id };
+}
+
+export const updateThread = (b: Board, id: string, change: Partial<Thread>): Board => ({
+  ...b, threads: b.threads.map((t) => (t.id === id ? { ...t, ...change } : t)),
+});
+export const cutThread = (b: Board, id: string): Board => ({ ...b, threads: b.threads.filter((t) => t.id !== id) });
+
+/** Copies pieces a little to the side, with the threads between them. */
+export function duplicate(b: Board, ids: Ids): { board: Board; ids: Set<string> } {
+  const names = new Map([...ids].map((id) => [id, newId()]));
+  let z = topZ(b);
+  const pieces = b.pieces.filter((p) => ids.has(p.id)).map((p) => clampToBoard(b, { ...p, id: names.get(p.id)!, x: p.x + 30, y: p.y + 30, z: z++ }));
+  const threads = b.threads.filter((t) => ids.has(t.a) && ids.has(t.b)).map((t) => ({ ...t, id: newId(), a: names.get(t.a)!, b: names.get(t.b)! }));
+  return { board: { ...b, pieces: [...b.pieces, ...pieces], threads: [...b.threads, ...threads] }, ids: new Set(names.values()) };
+}
+
+export function copyBoard(b: Board, title: string): Board {
+  const names = new Map(b.pieces.map((p) => [p.id, newId()]));
+  return {
+    ...b, id: newId(), title,
+    pieces: b.pieces.map((p) => ({ ...p, id: names.get(p.id)! })),
+    threads: b.threads.map((t) => ({ ...t, id: newId(), a: names.get(t.a)!, b: names.get(t.b)! })),
+  };
+}
+
+/** The smallest board that still holds everything on it. */
+export function smallestSize(b: Board): { w: number; h: number } {
+  let { w, h } = MIN_BOARD;
+  for (const p of b.pieces) {
+    const box = boundsOf(p);
+    w = Math.max(w, Math.ceil(box.x + box.w));
+    h = Math.max(h, Math.ceil(box.y + box.h));
+  }
+  return { w: Math.min(w, MAX_SIDE), h: Math.min(h, MAX_SIDE) };
+}
+
+export function setSize(b: Board, w: number, h: number): Board {
+  const min = smallestSize(b);
+  const fit = (n: number, low: number) => Math.min(MAX_SIDE, Math.max(low, Math.round(Number.isFinite(n) ? n : low)));
+  return { ...b, w: fit(w, min.w), h: fit(h, min.h) };
+}
+
+/**
+ * A folder of photos: rows by date below what is already there, each a little crooked, as if by hand.
+ * The board grows to hold them.
+ */
+export function layOut(b: Board, images: ImageMeta[]): { board: Board; ids: Set<string> } {
+  const sorted = [...images].sort((p, q) => (p.taken ?? '9999').localeCompare(q.taken ?? '9999') || p.name.localeCompare(q.name, undefined, { numeric: true }));
+  const width = 260;
+  const cell = width + 34;
+  const margin = 50;
+  const cols = Math.max(Math.floor((b.w - margin * 2) / cell), Math.min(100, Math.ceil(Math.sqrt(sorted.length * 1.5))));
+  const w = Math.min(MAX_SIDE, Math.max(b.w, cols * cell + margin * 2));
+  const step = (w - margin * 2) / cols;
+  const low = b.pieces.map((p) => boundsOf(p)).reduce((y, box) => Math.max(y, box.y + box.h), 0);
+  let y = low + 60;
+  let z = topZ(b);
+  const pieces: Piece[] = [];
+  for (let i = 0; i < sorted.length; i += cols) {
+    let tallest = 0;
+    sorted.slice(i, i + cols).forEach((image, col) => {
+      const p = { ...makePhoto(b, { x: margin + step * (col + 0.5) + jitter(9), y: y + PIN_Y + jitter(10) }, image, width), z: z++ };
+      pieces.push(p);
+      tallest = Math.max(tallest, estimateHeight(p));
+    });
+    y += tallest + 42;
+  }
+  const board = { ...b, w, h: Math.min(MAX_SIDE, Math.max(b.h, Math.ceil(y + 20))) };
+  return { board: addPieces(board, pieces), ids: new Set(pieces.map((p) => p.id)) };
+}
+
+/** Photos in the order they are looked at: by date, and the rest as they hang, row by row. */
+export function viewingOrder(b: Board, taken: (image: string) => string | undefined): Photo[] {
+  const photos = b.pieces.filter((p) => p.type === 'photo').map((p) => ({ p, when: p.date ?? taken(p.image) }));
+  const dated = photos.filter((q) => q.when).sort((q, s) => q.when!.localeCompare(s.when!));
+  const rest = photos.filter((q) => !q.when).sort((q, s) => Math.floor(q.p.y / 150) - Math.floor(s.p.y / 150) || q.p.x - s.p.x);
+  return [...dated, ...rest].map((q) => q.p);
+}
+
+const plain = (s: string) => s.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
+
+export const wordsOf = (p: Piece): string =>
+  [p.text, p.type === 'clip' ? p.title : '', p.type === 'photo' ? p.alt : '', p.type === 'swatch' ? p.color : '', p.date ?? '', p.link ?? ''].join(' ');
+
+/** Every word of the query, in any order, ignoring accents and capitals. */
+export function matches(content: string, query: string): boolean {
+  const body = plain(content);
+  return plain(query).split(/\s+/).every((w) => body.includes(w));
+}

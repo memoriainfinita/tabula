@@ -1,7 +1,7 @@
 # Tabula: PRD
 
 Nombre: Tabula. Libre entre los repos de `memoriainfinita`; no comprobado frente a otras aplicaciones.
-Estado: draft. Proyecto empezado de nuevo; no describe el código de `tabula/`.
+Estado: draft. App programada según `design.md`.
 
 ## Qué es
 
@@ -87,12 +87,16 @@ Material, no de diagrama:
 
 ## Tecnología
 
+Detalle en `design.md`.
+
 - App web instalable
 - Cada foto y cada nota es un elemento de la página, para que el teclado y el lector de pantalla actúen sobre las piezas reales
 - Los hilos se dibujan en un lienzo por encima; su equivalente accesible va en la página
 - Fotos y tableros en IndexedDB: original aparte, y miniatura para mover
 - En iPhone y iPad, Safari borra los datos tras una semana sin uso si la app no está en la pantalla de inicio: avisar y recordar exportar
 - Medido en `prueba-rendimiento/` con 300 fotos y 150 hilos, en Firefox 155 con ventana, dos veces: mover 56-61, zoom 49, arrastrar 58-59 imágenes por segundo
+
+- Medido en la app terminada, el 2026-12-24, con 300 fotos de 1600 px y 150 hilos: mover 59-60, zoom 40-58 y arrastrar 58 en Firefox; mover 59-60, zoom 46-52 y arrastrar 59 en Chrome
 
 ## Fuera
 
@@ -103,5 +107,4 @@ Material, no de diagrama:
 
 ## Pendiente
 
-- [PENDIENTE: herramientas de desarrollo y librería para menús y paneles]
 - [PENDIENTE: medir en un móvil y una tableta reales]

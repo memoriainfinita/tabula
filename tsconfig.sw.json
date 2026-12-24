@@ -1,0 +1,6 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": { "lib": ["ES2023", "WebWorker"], "types": [], "jsx": "preserve", "jsxImportSource": null },
+  "include": ["src/sw/sw.ts"],
+  "exclude": []
+}

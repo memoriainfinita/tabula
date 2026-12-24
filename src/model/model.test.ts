@@ -1,0 +1,227 @@
+import { downloadZip } from 'client-zip';
+import { describe, expect, it } from 'vitest';
+import { inkOn } from './color.ts';
+import { pack, unpack, type OpenError, type StoredImage } from './file.ts';
+import { boundsOf, distanceToCurve, insideZone, movePin, resize, toBoard, toPiece, type Point } from './geometry.ts';
+import { readExif, stripMetadata } from './metadata.ts';
+import { addPieces, copyBoard, duplicate, emptyBoard, layOut, lower, makeNote, makePhoto, makeZone, matches, raise, removePieces, setSize, tie, viewingOrder } from './ops.ts';
+import { safeLink, type ImageMeta, type Photo, type Piece, type Zone } from './types.ts';
+import { unzip } from './unzip.ts';
+
+const image = (id: string, taken?: string): ImageMeta => ({ id, name: `${id}.jpg`, type: 'image/jpeg', w: 400, h: 300, ...(taken && { taken }) });
+const near = (a: Point, b: Point) => {
+  expect(a.x).toBeCloseTo(b.x, 6);
+  expect(a.y).toBeCloseTo(b.y, 6);
+};
+
+describe('geometry', () => {
+  const p: Piece = { ...makeNote(emptyBoard('b'), { x: 500, y: 300 }), r: 17, at: 0.8 };
+  it('goes to the board and back', () => near(toPiece(p, toBoard(p, { x: 33, y: 71 })), { x: 33, y: 71 }));
+  it('keeps the piece still when the pin slides', () => {
+    const q = movePin(p, 0.1);
+    expect(q.at).toBe(0.1);
+    near(toBoard(q, { x: 0, y: 0 }), toBoard(p, { x: 0, y: 0 }));
+    near(toBoard(q, { x: q.w, y: 90 }), toBoard(p, { x: p.w, y: 90 }));
+  });
+  it('keeps the opposite corner when a corner is pulled', () => {
+    const right = resize(p, 'right', toBoard(p, { x: 350, y: 100 }));
+    expect(right.w).toBeCloseTo(350);
+    near(toBoard(right, { x: 0, y: 0 }), toBoard(p, { x: 0, y: 0 }));
+    const left = resize(p, 'left', toBoard(p, { x: -40, y: 100 }));
+    expect(left.w).toBeCloseTo(p.w + 40);
+    near(toBoard(left, { x: left.w, y: 0 }), toBoard(p, { x: p.w, y: 0 }));
+  });
+  it('resizes a zone both ways', () => {
+    const z = makeZone(emptyBoard('b'), { x: 600, y: 400 }) as Zone;
+    const q = resize(z, 'left', { x: z.x - 50, y: z.y + 200 });
+    expect([q.x, q.y, q.w, q.h]).toEqual([z.x - 50, z.y, z.w + 50, 200]);
+  });
+  it('measures the distance to a thread', () => {
+    expect(distanceToCurve({ x: 50, y: 10 }, { x: 0, y: 0 }, { x: 50, y: 0 }, { x: 100, y: 0 })).toBeCloseTo(10);
+  });
+});
+
+describe('board', () => {
+  const b = emptyBoard('b');
+  const [n1, n2, n3] = [100, 400, 900].map((x) => makeNote(b, { x, y: 200 }));
+  const full = addPieces(b, [n1, n2, n3]);
+  it('ties two pieces once and cuts threads with their piece', () => {
+    const one = tie(full, n1.id, n2.id)!;
+    expect(tie(one.board, n2.id, n1.id)!.board.threads).toHaveLength(1);
+    expect(tie(full, n1.id, n1.id)).toBeNull();
+    expect(one.board.threads).toHaveLength(1);
+    expect(removePieces(one.board, new Set([n1.id])).threads).toEqual([]);
+    expect(full.threads).toEqual([]);
+  });
+  it('raises and lowers', () => {
+    const z = (board: typeof b, id: string) => board.pieces.find((p) => p.id === id)!.z;
+    const up = raise(full, new Set([n1.id]));
+    expect(z(up, n1.id)).toBeGreaterThan(z(up, n3.id));
+    expect(z(lower(up, new Set([n1.id])), n1.id)).toBe(0);
+  });
+  it('a zone holds what hangs inside it', () => {
+    const zone: Piece = { ...makeZone(b, { x: 0, y: 0 }), x: 50, y: 100, w: 500 };
+    expect(insideZone(zone, [...full.pieces, zone]).map((p) => p.id)).toEqual([n1.id, n2.id]);
+  });
+  it('duplicates only the threads between the copies', () => {
+    const tied = tie(tie(full, n1.id, n2.id)!.board, n2.id, n3.id)!.board;
+    const d = duplicate(tied, new Set([n1.id, n2.id]));
+    expect(d.board.pieces).toHaveLength(5);
+    expect(d.board.threads).toHaveLength(3);
+    expect(d.ids.has(d.board.threads[2].a) && d.ids.has(d.board.threads[2].b)).toBe(true);
+    const c = copyBoard(tied, 'c');
+    expect(c.pieces.some((p) => p.id === n1.id)).toBe(false);
+    expect(c.threads.map((t) => t.a)).toEqual([c.pieces[0].id, c.pieces[1].id]);
+  });
+  it('does not shrink below what it holds', () => {
+    expect(setSize(full, 100, 100).w).toBe(Math.ceil(boundsOf(n3).x + boundsOf(n3).w));
+    expect(setSize(full, NaN, 5000).h).toBe(5000);
+  });
+  it('lays out a folder by date, inside a board that grew', () => {
+    const shots = Array.from({ length: 80 }, (_, i) => image(`i${i}`, `2026-05-${String(28 - (i % 28)).padStart(2, '0')}T10:00:00`));
+    const { board } = layOut(b, [...shots, image('last')]);
+    const taken = new Map(shots.map((s) => [s.id, s.taken!]));
+    const order = board.pieces.map((p) => taken.get((p as Photo).image) ?? 'z');
+    expect(order).toEqual([...order].sort());
+    expect(order.at(-1)).toBe('z');
+    expect(board.pieces).toHaveLength(81);
+    for (const p of board.pieces) {
+      const box = boundsOf(p);
+      expect(box.x).toBeGreaterThan(0);
+      expect(box.x + box.w).toBeLessThan(board.w);
+      expect(box.y + box.h).toBeLessThan(board.h);
+    }
+  });
+  it('shows photos by date and then by place', () => {
+    const at = (id: string, x: number, y: number) => makePhoto(b, { x, y }, image(id));
+    const board = addPieces(b, [at('late', 100, 100), at('right', 800, 110), at('left', 300, 90), at('early', 900, 900)]);
+    const taken: Record<string, string> = { late: '2026-02-01T00:00:00', early: '2026-01-01T00:00:00' };
+    expect(viewingOrder(board, (id) => taken[id]).map((p) => p.image)).toEqual(['early', 'late', 'left', 'right']);
+  });
+  it('searches without accents, in any order', () => {
+    expect(matches('El último día del Faro', 'faro ultimo')).toBe(true);
+    expect(matches('El último día', 'faro')).toBe(false);
+  });
+  it('only accepts links that open a page or a message', () => {
+    expect(safeLink('example.org/a')).toBe('https://example.org/a');
+    expect(safeLink('mailto:a@example.org')).toBe('mailto:a@example.org');
+    expect(safeLink('javascript:alert(1)')).toBeNull();
+    expect(safeLink('data:text/html,x')).toBeNull();
+  });
+  it('writes in the ink that reads', () => {
+    expect(inkOn('#f5d65b')).toBe('#26231f');
+    expect(inkOn('#1d454c')).toBe('#fbfaf6');
+  });
+});
+
+// A small JPEG skeleton: enough structure to check what is kept.
+const bytes = (...parts: (number[] | string | Uint8Array)[]) =>
+  new Uint8Array(parts.flatMap((p) => (typeof p === 'string' ? [...p].map((c) => c.charCodeAt(0)) : [...p])));
+const segment = (marker: number, body: Uint8Array) => bytes([0xff, marker, (body.length + 2) >> 8, (body.length + 2) & 255], body);
+function tiff() {
+  const d = new Uint8Array(90);
+  const w = new DataView(d.buffer);
+  d.set(bytes('II'), 0);
+  w.setUint16(2, 42, true);
+  w.setUint32(4, 8, true);
+  w.setUint16(8, 2, true);
+  const entry = (at: number, tag: number, type: number, count: number, value: number) => {
+    w.setUint16(at, tag, true);
+    w.setUint16(at + 2, type, true);
+    w.setUint32(at + 4, count, true);
+    w.setUint32(at + 8, value, true);
+  };
+  entry(10, 0x0112, 3, 1, 6);
+  entry(22, 0x8769, 4, 1, 40);
+  w.setUint16(40, 1, true);
+  entry(42, 0x9003, 2, 20, 60);
+  d.set(bytes('2025:08:03 19:20:21'), 60);
+  return d;
+}
+const scan = bytes([0xff, 0xda, 0, 2, 1, 2, 0xff, 0, 3, 0xff, 0xd0, 4]);
+const jpeg = bytes(
+  [0xff, 0xd8], segment(0xe0, bytes('JFIF')), segment(0xe1, bytes('Exif', [0, 0], tiff(), 'GPS-SECRET')), segment(0xe1, bytes('http://ns.adobe XMP-SECRET')),
+  segment(0xe2, bytes('ICC_PROFILE', [0, 1, 1], 'colour')), segment(0xfe, bytes('COMMENT')), scan, scan, [0xff, 0xd9], 'TRAILER-SECRET',
+);
+const str = (d: Uint8Array) => String.fromCharCode(...d);
+
+describe('metadata', () => {
+  it('reads date and orientation', () => expect(readExif(jpeg)).toEqual({ orientation: 6, taken: '2025-08-03T19:20:21' }));
+  it('cleans a JPEG and keeps picture, colour and orientation', () => {
+    const out = stripMetadata(jpeg)!;
+    expect(str(jpeg)).toContain('SECRET');
+    expect(str(out)).not.toMatch(/SECRET|COMMENT|2025/);
+    expect(str(out)).toContain('ICC_PROFILE');
+    expect(str(out)).toContain(str(bytes(scan, scan, [0xff, 0xd9])));
+    expect(readExif(out)).toEqual({ orientation: 6 });
+  });
+  it('cleans PNG and WebP', () => {
+    const be = (n: number) => [n >>> 24, (n >> 16) & 255, (n >> 8) & 255, n & 255];
+    const chunk = (name: string, data: string) => bytes(be(data.length), name, data, [0, 0, 0, 0]);
+    const head = bytes([0x89], 'PNG\r\n', [0x1a, 0x0a], chunk('IHDR', 'head'));
+    const png = bytes(head, chunk('tEXt', 'SECRET'), chunk('IDAT', 'pixels'), chunk('IEND', ''), 'SECRET');
+    expect(str(stripMetadata(png)!)).toBe(str(bytes(head, chunk('IDAT', 'pixels'), chunk('IEND', ''))));
+    const le = (n: number) => be(n).reverse();
+    const riff = (name: string, data: Uint8Array) => bytes(name, le(data.length), data, data.length % 2 ? [0] : []);
+    const body = bytes('WEBP', riff('VP8X', new Uint8Array([0b11100, 0, 0, 0, 0, 0, 0, 0, 0, 0])), riff('VP8 ', bytes('pix')), riff('EXIF', bytes('SECRET')));
+    const out = stripMetadata(bytes('RIFF', le(body.length), body))!;
+    expect(str(out)).not.toContain('SECRET');
+    expect(out[20]).toBe(0b10000);
+    expect(new DataView(out.buffer).getUint32(4, true)).toBe(out.length - 8);
+  });
+  it('survives damaged files', () => {
+    for (let n = 0; n < jpeg.length; n++) {
+      expect(() => {
+        readExif(jpeg.subarray(0, n));
+        stripMetadata(jpeg.subarray(0, n));
+      }).not.toThrow();
+    }
+  });
+});
+
+describe('.tabula file', () => {
+  const b = emptyBoard('Viaje a Ávila');
+  const photo = makePhoto(b, { x: 200, y: 200 }, image('pic'));
+  const note = makeNote(b, { x: 600, y: 200 }, 'niños «y» ¿más?');
+  const board = { ...tie(addPieces(b, [photo, note]), photo.id, note.id)!.board, material: { kind: 'own' as const, image: 'mat', fit: 'cover' as const } };
+  const stored: Record<string, StoredImage> = {
+    pic: { meta: image('pic', '2025-08-03T19:20:21'), blob: new Blob([jpeg], { type: 'image/jpeg' }) },
+    mat: { meta: { ...image('mat'), type: 'image/avif' }, blob: new Blob(['raw']) },
+  };
+  const options = { get: async (id: string) => stored[id], redraw: async () => new Blob(['redrawn'], { type: 'image/png' }) };
+
+  it('goes out and back, cleaned, with new ids', async () => {
+    const back = await unpack(await pack(board, { ...options, keepMetadata: false }));
+    expect(back.board.title).toBe('Viaje a Ávila');
+    expect(back.board.id).not.toBe(board.id);
+    expect(back.board.pieces[1]).toEqual({ ...note, id: back.board.pieces[1].id });
+    expect(back.board.threads[0].a).toBe(back.board.pieces[0].id);
+    const [pic, mat] = back.images;
+    expect((back.board.pieces[0] as Photo).image).toBe(pic.meta.id);
+    expect(back.board.material).toEqual({ kind: 'own', image: mat.meta.id, fit: 'cover' });
+    expect(await pic.blob.text()).not.toContain('SECRET');
+    expect(pic.meta.taken).toBe('2025-08-03T19:20:21');
+    expect([mat.meta.type, await mat.blob.text()]).toEqual(['image/png', 'redrawn']);
+  });
+  it('keeps the photo as it is when asked', async () => {
+    const back = await unpack(await pack(board, { ...options, keepMetadata: true }));
+    expect(new Uint8Array(await back.images[0].blob.arrayBuffer())).toEqual(jpeg);
+  });
+  it('refuses what it cannot read', async () => {
+    const file = await pack(board, { ...options, keepMetadata: true });
+    const swap = async (from: string, to: string) => {
+      const entries = await unzip(file);
+      const json = await (await entries.get('tabula.json')!()).text();
+      expect(json).toContain(from);
+      const rest = [...entries].filter(([n]) => n !== 'tabula.json').map(async ([name, get]) => ({ name, input: await get() }));
+      return downloadZip([{ name: 'tabula.json', input: json.replace(from, to) }, ...(await Promise.all(rest))]).blob();
+    };
+    const why = async (f: Blob) => unpack(f).then(() => 'opened', (e: OpenError) => e.reason);
+    expect(await why(await swap('"title"', '"title"'))).toBe('opened');
+    expect(await why(await swap('"version": 1', '"version": 2'))).toBe('newer');
+    expect(await why(await swap(photo.id, 'someone-else'))).toBe('broken');
+    expect(await why(await swap('images/pic.jpg', '../pic.jpg'))).toBe('broken');
+    expect(await why(new Blob(['hello']))).toBe('broken');
+    expect(await why(file.slice(0, file.size - 40))).toBe('broken');
+  });
+});
