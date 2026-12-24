@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tabula: maqueta visual</title>
+<link rel="stylesheet" href="maqueta.css">
+</head>
+<body>
+<header id="top">
+  <div class="boards" role="group" aria-label="Tableros">
+    <select id="boardSelect" aria-label="Tablero"><option value="caso">El faro apagado</option><option value="mood">Sal y óxido</option></select>
+    <button data-board="caso" aria-pressed="true">El faro apagado</button>
+    <button data-board="mood" aria-pressed="false">Sal y óxido</button>
+  </div>
+  <div class="right">
+    <button data-todo>Buscar</button>
+    <button id="materialBtn" aria-expanded="false" aria-controls="materials">Material</button>
+    <button data-todo>Exportar</button>
+  </div>
+</header>
+
+<div id="materials" role="group" aria-label="Material de la pizarra" hidden>
+  <button data-material="corcho" aria-pressed="true"><i></i>Corcho</button>
+  <button data-material="pared" aria-pressed="false"><i></i>Pared</button>
+  <button data-material="papel" aria-pressed="false"><i></i>Papel</button>
+  <button data-material="liso" aria-pressed="false"><i></i>Liso</button>
+  <label class="own" tabindex="-1"><input id="ownFile" type="file" accept="image/*"><i>+</i>El tuyo</label>
+</div>
+
+<main id="view">
+  <div id="board"><div id="light"></div></div>
+  <canvas id="threads" aria-hidden="true"></canvas>
+  <div id="over"></div>
+</main>
+
+<div id="tools" role="toolbar" aria-label="Pieza" hidden></div>
+
+<footer id="tray">
+  <div class="things" role="group" aria-label="Poner en el tablón">
+    <button data-todo><i class="t-photo"></i>Foto</button>
+    <button data-add="note"><i class="t-note"></i>Nota</button>
+    <button data-todo><i class="t-clip"></i>Recorte</button>
+    <button data-add="swatch"><i class="t-swatch"></i>Color</button>
+    <button id="threadBtn" aria-pressed="false"><i class="t-spool"></i>Hilo</button>
+  </div>
+  <div class="look" role="group" aria-label="Vista">
+    <button data-todo>Deshacer</button>
+    <button id="out" aria-label="Alejar">−</button>
+    <button id="all">Todo</button>
+    <button id="in" aria-label="Acercar">+</button>
+  </div>
+</footer>
+<div id="say" role="status"></div>
+
+<script src="fotos.js"></script>
+<script src="maqueta.js"></script>
+</body>
+</html>

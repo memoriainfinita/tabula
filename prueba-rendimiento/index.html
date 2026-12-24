@@ -1,0 +1,355 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tabula: prueba de rendimiento</title>
+<style>
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #2b2521; font: 15px/1.4 system-ui, sans-serif; }
+  #view { position: fixed; inset: 0; overflow: hidden; touch-action: none; cursor: grab; }
+  #view.moving { cursor: grabbing; }
+  #board {
+    position: absolute; left: 0; top: 0; width: 7000px; height: 4500px;
+    transform-origin: 0 0; will-change: transform;
+    background: #b98a5a; outline: 40px solid #5b3d24;
+  }
+  .photo {
+    position: absolute; left: 0; top: 0; width: 240px; padding: 8px 8px 6px; background: #fdfbf5;
+    transform-origin: 128px 6px; user-select: none; cursor: grab;
+  }
+  .shadows .photo { box-shadow: 0 6px 14px rgb(0 0 0 / .4); }
+  .photo img { display: block; width: 240px; height: 180px; pointer-events: none; }
+  .photo::after {
+    content: ''; position: absolute; left: 120px; top: -2px; width: 16px; height: 16px;
+    border-radius: 50%; background: #c22; border: 1px solid #711; box-sizing: border-box;
+  }
+  #board svg { position: absolute; left: 0; top: 0; pointer-events: none; }
+  #board path { fill: none; stroke: #b01818; stroke-width: 4; }
+  #threads { position: absolute; left: 0; top: 0; pointer-events: none; }
+  #panel {
+    position: fixed; left: 12px; top: 12px; width: 290px; max-width: calc(100vw - 24px); max-height: calc(100vh - 24px);
+    box-sizing: border-box; overflow: auto; padding: 12px; background: #fff; color: #222; border-radius: 8px;
+  }
+  #panel h1 { margin: 0 0 6px; font-size: 16px; }
+  #panel label { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin: 6px 0; }
+  #panel select, #panel button { font: inherit; padding: 4px 8px; }
+  #run { width: 100%; margin-top: 6px; }
+  #fps { font-variant-numeric: tabular-nums; }
+  #result { width: 100%; box-sizing: border-box; margin-top: 8px; font: 12px/1.4 monospace; }
+  #panel :focus-visible { outline: 3px solid #1660c4; outline-offset: 2px; }
+</style>
+</head>
+<body>
+<div id="view"><div id="board"></div></div>
+<section id="panel" aria-label="Prueba">
+  <h1>Prueba de rendimiento</h1>
+  <div id="fps">Preparando fotos</div>
+  <label>Fotos <select id="count"><option>100</option><option selected>300</option><option>800</option></select></label>
+  <label>Hilos en <select id="mode"><option value="svg">SVG</option><option value="canvas">Lienzo</option></select></label>
+  <label>Sombras <input id="shadows" type="checkbox" checked></label>
+  <button id="run" disabled>Medir (unos 15 s, el tablón se mueve solo)</button>
+  <label for="result">Resultados</label>
+  <textarea id="result" rows="8" readonly></textarea>
+</section>
+<script>
+'use strict'
+// Prueba desechable: sin dependencias, sin red, no guarda nada.
+const W = 7000, H = 4500, PIN_X = 128, PIN_Y = 6, SAG = 90
+const NS = 'http://www.w3.org/2000/svg'
+const $ = (id) => document.getElementById(id)
+const view = $('view'), board = $('board'), panel = $('panel')
+const nextFrame = () => new Promise((r) => requestAnimationFrame(r))
+
+let photos = [], threads = [], active = new Set(), urls = []
+let still, live, canvas, ctx
+let mode = 'svg', busy = true, dirty = true
+const cam = { x: 0, y: 0, z: 0.2 }
+
+let seed = 42
+const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647
+
+function makePicture() {
+  const c = document.createElement('canvas')
+  c.width = 512; c.height = 384
+  const x = c.getContext('2d')
+  const hue = rnd() * 360
+  x.fillStyle = `hsl(${hue} 40% 70%)`
+  x.fillRect(0, 0, 512, 384)
+  for (let i = 0; i < 120; i++) {
+    x.fillStyle = `hsl(${hue + rnd() * 80} 55% ${20 + rnd() * 60}%)`
+    x.fillRect(rnd() * 512, rnd() * 384, rnd() * 140, rnd() * 100)
+  }
+  return new Promise((r) => c.toBlob(r, 'image/jpeg', 0.85))
+}
+
+function svgLayer() {
+  const s = document.createElementNS(NS, 'svg')
+  s.setAttribute('width', W); s.setAttribute('height', H)
+  s.setAttribute('aria-hidden', 'true')
+  return s
+}
+
+const place = (p) => { p.el.style.transform = `translate(${p.x}px,${p.y}px) rotate(${p.r}deg)` }
+
+function rest(t) {
+  return [(t.a.x + t.b.x) / 2 + PIN_X, (t.a.y + t.b.y) / 2 + PIN_Y + SAG]
+}
+
+function pathOf(t) {
+  return `M${t.a.x + PIN_X} ${t.a.y + PIN_Y}Q${t.cx} ${t.cy} ${t.b.x + PIN_X} ${t.b.y + PIN_Y}`
+}
+
+async function build() {
+  busy = true
+  $('run').disabled = true
+  $('fps').textContent = 'Preparando fotos'
+  urls.forEach((u) => URL.revokeObjectURL(u))
+  urls = []; photos = []; threads = []; active.clear()
+  canvas?.remove(); canvas = ctx = null
+  board.replaceChildren()
+  seed = 42
+  mode = $('mode').value
+  const n = Number($('count').value)
+
+  for (let i = 0; i < n; i++) {
+    const url = URL.createObjectURL(await makePicture())
+    urls.push(url)
+    const el = document.createElement('div')
+    el.className = 'photo'
+    const img = new Image()
+    img.alt = ''
+    img.src = url
+    await img.decode()
+    el.append(img, `Foto ${i + 1}`)
+    const p = { el, x: 60 + rnd() * (W - 380), y: 60 + rnd() * (H - 340), r: rnd() * 14 - 7 }
+    el.photo = p
+    place(p)
+    photos.push(p)
+    board.append(el)
+  }
+
+  const link = (a, b) => {
+    const t = { a, b, vx: 0, vy: 0, path: null }
+    ;[t.cx, t.cy] = rest(t)
+    threads.push(t)
+  }
+  for (let i = 0; i < n / 2; i++) {
+    const a = i < 6 ? 0 : Math.floor(rnd() * n)
+    let b = Math.floor(rnd() * n)
+    if (a === b) b = (b + 1) % n
+    link(photos[a], photos[b])
+  }
+
+  if (mode === 'svg') {
+    still = svgLayer(); live = svgLayer()
+    live.style.willChange = 'transform'
+    for (const t of threads) {
+      t.path = document.createElementNS(NS, 'path')
+      t.path.setAttribute('d', pathOf(t))
+      still.append(t.path)
+    }
+    board.append(still, live)
+  } else {
+    canvas = document.createElement('canvas')
+    canvas.id = 'threads'
+    view.append(canvas)
+    ctx = canvas.getContext('2d')
+    sizeCanvas()
+  }
+  fit()
+  busy = false
+  $('run').disabled = false
+}
+
+function sizeCanvas() {
+  if (!canvas) return
+  canvas.width = innerWidth * devicePixelRatio
+  canvas.height = innerHeight * devicePixelRatio
+  canvas.style.width = innerWidth + 'px'
+  canvas.style.height = innerHeight + 'px'
+  dirty = true
+}
+
+function fit() {
+  cam.z = Math.min(innerWidth / (W + 160), innerHeight / (H + 160))
+  cam.x = W / 2 - innerWidth / 2 / cam.z
+  cam.y = H / 2 - innerHeight / 2 / cam.z
+  dirty = true
+}
+
+function wake(p) {
+  for (const t of threads) {
+    if ((t.a === p || t.b === p) && !active.has(t)) {
+      active.add(t)
+      if (t.path) live.append(t.path)
+    }
+  }
+}
+
+function step(dt) {
+  const k = Math.min(dt, 32) / 1000
+  for (const t of active) {
+    const [rx, ry] = rest(t)
+    t.vx += ((rx - t.cx) * 120 - t.vx * 7) * k
+    t.vy += ((ry - t.cy) * 120 - t.vy * 7) * k
+    t.cx += t.vx * k
+    t.cy += t.vy * k
+    const settled = Math.hypot(rx - t.cx, ry - t.cy) < 0.5 && Math.hypot(t.vx, t.vy) < 4
+    if (settled) { t.cx = rx; t.cy = ry; t.vx = t.vy = 0 }
+    if (t.path) t.path.setAttribute('d', pathOf(t))
+    if (settled) {
+      active.delete(t)
+      if (t.path) still.append(t.path)
+    }
+    dirty = true
+  }
+}
+
+function draw() {
+  if (!dirty) return
+  dirty = false
+  board.style.transform = `translate(${-cam.x * cam.z}px,${-cam.y * cam.z}px) scale(${cam.z})`
+  if (!ctx) return
+  const s = cam.z * devicePixelRatio
+  ctx.setTransform(1, 0, 0, 1, 0, 0)
+  ctx.clearRect(0, 0, canvas.width, canvas.height)
+  ctx.setTransform(s, 0, 0, s, -cam.x * s, -cam.y * s)
+  ctx.strokeStyle = '#b01818'
+  ctx.lineWidth = 4
+  ctx.beginPath()
+  for (const t of threads) {
+    ctx.moveTo(t.a.x + PIN_X, t.a.y + PIN_Y)
+    ctx.quadraticCurveTo(t.cx, t.cy, t.b.x + PIN_X, t.b.y + PIN_Y)
+  }
+  ctx.stroke()
+}
+
+let last = performance.now(), frames = 0, since = last, record = null
+function loop(now) {
+  const dt = now - last
+  last = now
+  if (record) record.push(dt)
+  frames++
+  if (now - since > 500) {
+    if (!busy || record) $('fps').textContent = `${Math.round((frames * 1000) / (now - since))} imágenes por segundo`
+    frames = 0
+    since = now
+  }
+  if (!busy || record) { step(dt); draw() }
+  requestAnimationFrame(loop)
+}
+requestAnimationFrame(loop)
+
+// Ratón y dedos: arrastrar foto, mover el tablón, rueda o pellizco para el zoom.
+const pointers = new Map()
+let grabbed = null, pinch = 0
+
+function zoomAt(px, py, factor) {
+  const z = Math.min(3, Math.max(0.04, cam.z * factor))
+  cam.x += px / cam.z - px / z
+  cam.y += py / cam.z - py / z
+  cam.z = z
+  dirty = true
+}
+
+view.addEventListener('pointerdown', (e) => {
+  if (busy) return
+  view.setPointerCapture(e.pointerId)
+  pointers.set(e.pointerId, { x: e.clientX, y: e.clientY })
+  grabbed = pointers.size === 1 ? e.target.closest('.photo')?.photo ?? null : null
+  if (grabbed) {
+    if (still) board.insertBefore(grabbed.el, still)
+    else board.append(grabbed.el)
+  }
+  pinch = 0
+  view.classList.add('moving')
+})
+view.addEventListener('pointermove', (e) => {
+  const p = pointers.get(e.pointerId)
+  if (!p || busy) return
+  const dx = e.clientX - p.x, dy = e.clientY - p.y
+  p.x = e.clientX; p.y = e.clientY
+  if (pointers.size === 2) {
+    const [a, b] = [...pointers.values()]
+    const d = Math.hypot(a.x - b.x, a.y - b.y)
+    cam.x -= dx / 2 / cam.z; cam.y -= dy / 2 / cam.z
+    if (pinch) zoomAt((a.x + b.x) / 2, (a.y + b.y) / 2, d / pinch)
+    pinch = d
+  } else if (grabbed) {
+    grabbed.x += dx / cam.z; grabbed.y += dy / cam.z
+    place(grabbed)
+    wake(grabbed)
+  } else {
+    cam.x -= dx / cam.z; cam.y -= dy / cam.z
+  }
+  dirty = true
+})
+const release = (e) => {
+  pointers.delete(e.pointerId)
+  grabbed = null
+  pinch = 0
+  if (!pointers.size) view.classList.remove('moving')
+}
+view.addEventListener('pointerup', release)
+view.addEventListener('pointercancel', release)
+view.addEventListener('wheel', (e) => {
+  e.preventDefault()
+  if (!busy) zoomAt(e.clientX, e.clientY, Math.exp(-e.deltaY * (e.deltaMode ? 0.05 : 0.0015)))
+}, { passive: false })
+
+async function phase(ms, move) {
+  const start = performance.now()
+  record = []
+  for (;;) {
+    const t = ((await nextFrame()) - start) / ms
+    if (t >= 1) break
+    move(Math.max(0, t))
+    dirty = true
+  }
+  const d = record.sort((a, b) => a - b)
+  record = null
+  const mean = d.reduce((a, b) => a + b, 0) / d.length
+  return `${String(Math.round(1000 / mean)).padStart(3)} img/s, peores tirones ${Math.round(d[Math.floor(d.length * 0.95)])} ms`
+}
+
+$('run').addEventListener('click', async () => {
+  busy = true
+  for (const id of ['run', 'count', 'mode']) $(id).disabled = true
+  const p = photos[0], home = { x: p.x, y: p.y }
+  const out = []
+  out.push(`${photos.length} fotos, hilos en ${mode === 'svg' ? 'SVG' : 'lienzo'}, sombras ${$('shadows').checked ? 'sí' : 'no'}`)
+  out.push('Quieto:   ' + await phase(1500, () => {}))
+  out.push('Mover:    ' + await phase(4000, (t) => { cam.z = 0.6; cam.x = t * (W - 1500); cam.y = t * (H - 1000) }))
+  out.push('Zoom:     ' + await phase(4000, (t) => {
+    const z = 0.15 + 1.2 * Math.abs(Math.sin(t * 6))
+    cam.z = z; cam.x = W / 2 - innerWidth / 2 / z; cam.y = H / 2 - innerHeight / 2 / z
+  }))
+  fit()
+  out.push('Arrastrar:' + await phase(4000, (t) => {
+    p.x = W / 2 + Math.cos(t * 20) * 1800; p.y = H / 2 + Math.sin(t * 20) * 1200
+    place(p); wake(p)
+  }))
+  p.x = home.x; p.y = home.y
+  place(p); wake(p); fit()
+  const ua = navigator.userAgent.match(/(Firefox|Edg|Chrome|Version)\/[\d.]+/)?.[0] ?? navigator.userAgent
+  out.push(`${ua}, ventana ${innerWidth}x${innerHeight}, escala ${devicePixelRatio}`)
+  $('result').value = out.join('\n') + '\n\n' + $('result').value
+  for (const id of ['run', 'count', 'mode']) $(id).disabled = false
+  busy = false
+})
+
+$('count').addEventListener('change', rebuild)
+$('mode').addEventListener('change', rebuild)
+async function rebuild() {
+  $('count').disabled = $('mode').disabled = true
+  still = live = null
+  await build()
+  $('count').disabled = $('mode').disabled = false
+}
+$('shadows').addEventListener('change', (e) => view.classList.toggle('shadows', e.target.checked))
+addEventListener('resize', () => { sizeCanvas(); dirty = true })
+view.classList.add('shadows')
+rebuild()
+</script>
+</body>
+</html>

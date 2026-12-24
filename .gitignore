@@ -1,0 +1,7 @@
+# Local copies and archive
+.archive/
+.backups/
+
+# Dependencies and builds
+node_modules/
+dist/

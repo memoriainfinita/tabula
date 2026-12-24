@@ -1,0 +1,107 @@
+# Tabula: PRD
+
+Nombre: Tabula. Libre entre los repos de `memoriainfinita`; no comprobado frente a otras aplicaciones.
+Estado: draft. Proyecto empezado de nuevo; no describe el código de `tabula/`.
+
+## Qué es
+
+Un tablón de investigación en pantalla, como los del FBI: se clavan fotos, notas y recortes, se mueven con la mano y se unen con hilo.
+
+## Para qué
+
+- Organizar ideas y planes de forma visual
+- Recuperar el uso original de una pizarra
+
+## Para quién
+
+- Para el autor y para cualquiera
+- Sin objetivos económicos: gratuita y libre
+
+## Principio
+
+Se piensa mirando y moviendo cosas. Una función que no existiría en un tablón físico tiene que justificar su sitio.
+
+## Usos
+
+| Uso | Qué necesita |
+|---|---|
+| Ideas y planes | Notas rápidas, colores, agrupar por zonas |
+| Investigación | Hilo entre chinchetas, con color y etiqueta; recortes, fechas, enlaces |
+| Mood board | Muchas imágenes a la vez, tamaño y giro libres, superponer, recortar, muestras de color |
+| Fotos de un viaje | Arrastrar una carpeta entera, pies de foto, ver a pantalla completa |
+
+## Aspecto
+
+Material, no de diagrama:
+
+- Referencia visual aprobada: `maqueta/index.html`
+- Chinchetas, que se pueden mover dentro de la pieza para que el hilo no tape el texto
+- Cinta adhesiva como alternativa a la chincheta
+- Papel con sombra
+- Hilo que cuelga y se mueve al arrastrar lo que une
+- Letra manuscrita libre incluida en la app, igual en todos los equipos
+
+### Disposición
+
+- Arriba, lo del tablero: cambiar de tablero, buscar, material, exportar
+- Abajo, una repisa con lo que se pone en él: foto, nota, recorte, color, hilo; a la derecha, deshacer y zoom
+- Junto a la pieza elegida, sus acciones: girar, hilo, quitar y, en las notas, color
+
+### Material de la pizarra
+
+- Se elige por tablero
+- La app trae varios: corcho, pared, papel y liso
+- El usuario puede poner el suyo subiendo una imagen
+- Al subirla elige si se repite como textura o si cubre el tablero
+- El material propio queda disponible para sus otros tableros
+- El material propio viaja dentro del archivo exportado
+
+### Bordes
+
+- El tablero tiene marco y tamaño
+- Se puede agrandar cuando se llena
+
+## Común a todos los usos
+
+- Varios tableros
+- Deshacer
+- Guardado automático
+- Buscar
+- Exportar a imagen
+- Exportar a un archivo que se pueda volver a abrir
+
+## Dispositivos
+
+- Ordenador, tableta y móvil, con todas las funciones en los tres
+- El móvil tiene una forma de manejo propia para la pantalla pequeña
+- Un tablero pasa de un equipo a otro con el archivo exportado
+
+## Requisitos
+
+- Sin cuentas ni telemetría
+- Los tableros se quedan en el equipo del usuario
+- Uso completo con teclado y con lector de pantalla
+- Varios idiomas desde el principio: español e inglés, con los textos separados para añadir otros
+- Licencia GPL-3.0
+- Las fotos no se guardan en `localStorage`: una imagen de 6 MB superaba su límite y dejaba en blanco la versión anterior
+
+## Tecnología
+
+- App web instalable
+- Cada foto y cada nota es un elemento de la página, para que el teclado y el lector de pantalla actúen sobre las piezas reales
+- Los hilos se dibujan en un lienzo por encima; su equivalente accesible va en la página
+- Fotos y tableros en IndexedDB: original aparte, y miniatura para mover
+- En iPhone y iPad, Safari borra los datos tras una semana sin uso si la app no está en la pantalla de inicio: avisar y recordar exportar
+- Medido en `prueba-rendimiento/` con 300 fotos y 150 hilos, en Firefox 155 con ventana, dos veces: mover 56-61, zoom 49, arrastrar 58-59 imágenes por segundo
+
+## Fuera
+
+- Bloques de código
+- Markdown
+- Modo foco
+- Plantillas de productividad
+
+## Pendiente
+
+- [PENDIENTE: herramientas de desarrollo y librería para menús y paneles]
+- [PENDIENTE: medir en un móvil y una tableta reales]
