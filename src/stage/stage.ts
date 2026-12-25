@@ -1,10 +1,12 @@
 // The board in motion: camera, hands and threads. It moves the elements itself, frame by frame,
 // and writes to the board only when the hand lets go.
-import { bend, boundsOf, curveAt, distanceToCurve, insideZone, isUpright, movePin, originOf, pictureHeight, resize, rotate, toPiece, transformOf, type Box, type Point } from '../model/geometry.ts';
-import { clampToBoard, NO_PULL, raise, stretch, takePull, updatePieces, type Pull } from '../model/ops.ts';
-import type { Board, Piece, Thread } from '../model/types.ts';
+import { arrowAt, bend, boundsOf, curveAt, distanceToCurve, estimateHeight, isDrawn, isUpright, movePin, originOf, pictureHeight, resize, rotate, stampSize, toPiece, transformOf, type Box, type Point } from '../model/geometry.ts';
+import { drawOn, NIBS, rubAt, strokePath } from '../model/ink.ts';
+import { inkOnGround } from '../model/look.ts';
+import { clampToBoard, goAlong, NO_PULL, raise, stretch, takePull, together, updatePieces, withStuck, type Pull } from '../model/ops.ts';
+import type { Board, Piece, Stroke, Thread } from '../model/types.ts';
 import { drawThreads } from './threads.ts';
-import { board, byId, commit, editing, linking, pickForThread, select, selectedIds, selectedPiece, selection, selectThread } from '../store/app.ts';
+import { board, byId, commit, drawing, editing, inks, linking, pickForThread, select, selectedIds, selectedPiece, selection, selectThread } from '../store/app.ts';
 import { fullUrl, sharp, shown } from '../store/images.ts';
 
 interface Swing { x: number; y: number; vx: number; vy: number }
@@ -15,7 +17,9 @@ type Gesture =
   | { kind: 'mark'; from: Point; before: ReadonlySet<string> }
   | { kind: 'drag'; from: Point; pieces: Piece[]; moved: boolean }
   | { kind: 'corner'; corner: 'left' | 'right'; piece: Piece; off: Point }
-  | { kind: 'turn'; piece: Piece; angle: number }
+  | { kind: 'turn'; piece: Piece; angle: number; stuck: Piece[] }
+  | { kind: 'draw'; points: Point[]; look: Omit<Stroke, 'p'> }
+  | { kind: 'rub'; last: Point; key: string }
   | { kind: 'pin'; piece: Piece }
   | { kind: 'frame'; sides: string; from: Point };
 
@@ -33,6 +37,8 @@ export interface StageParts {
   canvas: HTMLCanvasElement;
   handles: HTMLElement;
   mark: HTMLElement;
+  /** The stroke being drawn, before the board has it. */
+  stroke: SVGPathElement;
 }
 
 const MARGIN = 40;
@@ -67,6 +73,8 @@ export class Stage {
   private frame = 0;
   private last = 0;
   private settle: ReturnType<typeof setTimeout> | undefined;
+  /** With a pen in hand, fingers move the board and only the pen draws. */
+  private pen = false;
   /** Follows the whole board until someone moves the camera. */
   private whole = true;
   private p: StageParts = undefined!;
@@ -120,6 +128,9 @@ export class Stage {
     return this.els.get(id)?.offsetHeight;
   }
 
+  /** How tall a piece is on the page, or close to it if it is not there yet. */
+  readonly tall = (p: Piece): number => this.heightOf(p.id) ?? estimateHeight(p);
+
   private place(p: Piece) {
     this.live.set(p.id, p);
     const el = this.els.get(p.id);
@@ -127,7 +138,11 @@ export class Stage {
       el.style.transform = transformOf(p);
       el.style.transformOrigin = originOf(p);
       el.style.width = `${p.w}px`;
+      // What is drawn on it grows with it.
+      if (p.ink) el.style.setProperty('--k', String(p.w / (byId.value.get(p.id)?.w ?? p.w)));
+      if (p.type === 'stamp') el.style.fontSize = `${stampSize(p)}px`;
       if (p.type === 'zone') el.style.height = `${p.h}px`;
+      if (p.type === 'sheet') el.style.minHeight = `${p.h}px`;
       if (p.type !== 'zone') el.style.setProperty('--at', `${p.at * 100}%`);
     }
     const pin = this.pins.get(p.id);
@@ -227,6 +242,14 @@ export class Stage {
     this.frameBox(box, small ? box.w * 0.6 : 60, small ? 1 : this.cam.z);
   }
 
+  /** Near enough to a piece to draw on it: it fills most of the view. */
+  approach(id: string) {
+    const p = this.now(id);
+    if (!p) return;
+    this.whole = false;
+    this.frameBox(boundsOf(p, this.heightOf(id)), 50, 2);
+  }
+
   /** Large photos in view get their original instead of the thumbnail. */
   private sharpen() {
     const b = board.value;
@@ -270,7 +293,7 @@ export class Stage {
     const el = target.closest<HTMLElement>('[data-piece]');
     const id = el?.dataset.piece;
     // Text being written and links keep their own clicks.
-    if (target.closest('a, button') || (editing.value && target.closest('[contenteditable]'))) return;
+    if ((!drawing.value && target.closest('a, button, input')) || (editing.value && target.closest('[contenteditable]'))) return;
     editing.value = null;
     const at = this.local(e);
     this.p.view.setPointerCapture(e.pointerId);
@@ -284,6 +307,13 @@ export class Stage {
     }
     if (this.pointers.size > 2) return;
     const world = this.toWorld(at);
+    if (e.pointerType === 'pen') this.pen = true;
+    if (drawing.value) {
+      this.down = { at, piece: null, shift: false, touch: e.pointerType === 'touch', moved: false };
+      if (e.button === 1) e.preventDefault();
+      this.gesture = e.button === 1 || (this.pen && e.pointerType === 'touch') ? { kind: 'pan' } : this.startStroke(board.value!, world, !el);
+      return;
+    }
     const handle = target.closest<HTMLElement>('[data-handle]')?.dataset.handle;
     const sides = target.closest<HTMLElement>('[data-frame]')?.dataset.frame;
     const chosen = selectedPiece.value;
@@ -291,11 +321,11 @@ export class Stage {
     this.down = { at, piece, shift: e.shiftKey, touch: e.pointerType === 'touch', moved: false };
     if (handle && chosen) {
       if (handle === 'pin') this.gesture = { kind: 'pin', piece: chosen };
-      else if (handle === 'turn') this.gesture = { kind: 'turn', piece: chosen, angle: Math.atan2(world.y - chosen.y, world.x - chosen.x) };
+      else if (handle === 'turn') this.gesture = { kind: 'turn', piece: chosen, angle: Math.atan2(world.y - chosen.y, world.x - chosen.x), stuck: this.stuckOn(chosen) };
       else {
         const corner = handle as 'left' | 'right';
         const local = toPiece(chosen, world);
-        const h = chosen.type === 'zone' ? chosen.h : local.y;
+        const h = chosen.type === 'zone' ? chosen.h : chosen.type === 'sheet' ? (this.heightOf(chosen.id) ?? chosen.h) : local.y;
         this.gesture = { kind: 'corner', corner, piece: chosen, off: { x: local.x - (corner === 'right' ? chosen.w : 0), y: local.y - h } };
       }
       // A handle touched but not moved counts as touching the piece: on a small one they are too close to tell.
@@ -322,6 +352,12 @@ export class Stage {
     const at = this.local(e);
     this.pointers.set(e.pointerId, at);
     const g = this.gesture;
+    if (g?.kind === 'draw' || g?.kind === 'rub') {
+      // Every point the hand went through, not one per frame.
+      const all = e.getCoalescedEvents?.() ?? [];
+      for (const one of all.length ? all : [e]) this.trace(g, this.toWorld(this.local(one)));
+      return;
+    }
     if (this.down && !this.down.moved) {
       if (Math.hypot(at.x - this.down.at.x, at.y - this.down.at.y) < (this.down.touch ? 9 : 4)) return;
       this.down.moved = true;
@@ -369,7 +405,9 @@ export class Stage {
       let r = ((((g.piece.r + turn + 180) % 360) + 360) % 360) - 180;
       if (shift) r = Math.round(r / 15) * 15;
       else if (Math.abs(r) < 1) r = 0;
-      this.place({ ...g.piece, r: Math.round(r * 10) / 10 });
+      const turned = { ...g.piece, r: Math.round(r * 10) / 10 };
+      this.place(turned);
+      for (const p of g.stuck) this.place(goAlong(p, g.piece, turned));
     } else if (g.kind === 'pin') {
       this.place(movePin(g.piece, Math.min(0.97, Math.max(0.03, toPiece(g.piece, world).x / g.piece.w))));
     } else if (g.kind === 'frame') {
@@ -405,6 +443,10 @@ export class Stage {
     this.gesture = null;
     this.p.mark.hidden = true;
     this.p.view.classList.remove('moving');
+    if (g?.kind === 'draw') {
+      this.p.stroke.removeAttribute('d');
+      if (b && keep) commit(drawOn(b, g.points, g.look, this.tall));
+    }
     if (g?.kind === 'drag') for (const p of g.pieces) this.els.get(p.id)?.classList.remove('held');
     if (g?.kind === 'frame') {
       const { pull } = this;
@@ -426,8 +468,57 @@ export class Stage {
         commit(g?.kind === 'drag' ? raise(next, ids) : next);
       } else for (const p of changed) this.place(byId.value.get(p.id) ?? p);
     }
+    for (const p of changed) this.els.get(p.id)?.style.removeProperty('--k');
     this.live.clear();
     this.dirty = true;
+  }
+
+  private startStroke(b: Board, at: Point, onBoard: boolean): Gesture {
+    const pencil = drawing.value!;
+    if (pencil === 'rubber') {
+      const g: Gesture = { kind: 'rub', last: at, key: `rub-${performance.now()}` };
+      this.trace(g, at);
+      return g;
+    }
+    // Seen from afar the line is wider, so that it shows as it is drawn.
+    const wide = Math.min(4, Math.max(1, 0.6 / this.cam.z));
+    const look = { c: inks.value[pencil], w: Math.round(NIBS[pencil] * wide * 10) / 10, ...(pencil === 'highlighter' && { soft: true }) };
+    const g: Gesture = { kind: 'draw', points: [], look };
+    const { stroke } = this.p;
+    stroke.setAttribute('stroke', onBoard ? inkOnGround(look.c, b.material) : look.c);
+    stroke.setAttribute('stroke-width', String(look.w));
+    stroke.setAttribute('stroke-opacity', look.soft ? '0.5' : '1');
+    this.trace(g, at);
+    return g;
+  }
+
+  private trace(g: Extract<Gesture, { kind: 'draw' | 'rub' }>, at: Point) {
+    const b = board.value;
+    if (!b) return;
+    if (g.kind === 'draw') {
+      const last = g.points.at(-1);
+      if (last && Math.hypot(at.x - last.x, at.y - last.y) < 1.2 / this.cam.z) return;
+      // What is drawn stays inside the frame, as on a real board.
+      g.points.push({ x: Math.min(b.w, Math.max(0, at.x)), y: Math.min(b.h, Math.max(0, at.y)) });
+      this.p.stroke.setAttribute('d', strokePath({ p: g.points.flatMap((q) => [q.x, q.y]) }));
+      return;
+    }
+    // A quick hand jumps: what is between two places is rubbed out too.
+    const reach = 11 / this.cam.z;
+    const steps = Math.max(1, Math.ceil(Math.hypot(at.x - g.last.x, at.y - g.last.y) / reach));
+    let next = b;
+    for (let i = 1; i <= steps; i++) {
+      next = rubAt(next, { x: g.last.x + ((at.x - g.last.x) * i) / steps, y: g.last.y + ((at.y - g.last.y) * i) / steps }, reach, this.tall);
+    }
+    g.last = at;
+    commit(next, g.key);
+  }
+
+  /** Stamps and stickers on a piece. */
+  private stuckOn(p: Piece): Piece[] {
+    const b = board.value!;
+    const ids = withStuck(b, new Set([p.id]), this.tall);
+    return b.pieces.filter((q) => q.id !== p.id && ids.has(q.id));
   }
 
   private onUp(e: PointerEvent) {
@@ -451,6 +542,7 @@ export class Stage {
   }
 
   private tap({ at, piece, shift, touch }: NonNullable<Stage['down']>) {
+    if (drawing.value) return;
     if (linking.value) {
       if (piece) pickForThread(piece.id);
       return;
@@ -492,7 +584,7 @@ export class Stage {
   /** Near an edge with something in hand, the board slides by itself. */
   private slide(dt: number) {
     const g = this.gesture;
-    if (!g || g.kind === 'pan' || g.kind === 'pinch' || (this.down && !this.down.moved)) return;
+    if (!g || g.kind === 'pan' || g.kind === 'pinch' || g.kind === 'draw' || g.kind === 'rub' || (this.down && !this.down.moved)) return;
     const at = [...this.pointers.values()][0];
     if (!at) return;
     const { w, h } = this.size;
@@ -518,7 +610,7 @@ export class Stage {
     this.follow(at);
   }
 
-  /** Moves what is selected, and what lies on the selected zones. */
+  /** Moves what is selected, and what goes with it. */
   carry(dx: number, dy: number) {
     const b = board.value;
     if (!b) return;
@@ -527,9 +619,7 @@ export class Stage {
   }
 
   private held(b: Board): Set<string> {
-    const ids = new Set(selectedIds.value);
-    for (const id of selectedIds.value) for (const p of insideZone(byId.value.get(id)!, b.pieces)) ids.add(p.id);
-    return ids;
+    return together(b, selectedIds.value, this.tall);
   }
 
   // ---- Every frame
@@ -557,7 +647,7 @@ export class Stage {
       const q = this.now(t.b);
       if (!p || !q) continue;
       const line = b.line ?? 'wool';
-      const rest = bend(p, q, line);
+      const rest = bend(p, q, line, t.tight);
       const s = this.swings.get(t.id);
       if (!s) {
         this.swings.set(t.id, { ...rest, vx: 0, vy: 0 });
@@ -567,7 +657,7 @@ export class Stage {
       const dx = rest.x - s.x;
       const dy = rest.y - s.y;
       if (Math.abs(dx) + Math.abs(dy) + Math.abs(s.vx) + Math.abs(s.vy) < 0.4) continue;
-      if (this.calm.matches || line === 'chalk' || Math.abs(dx) + Math.abs(dy) > 4000) Object.assign(s, rest, { vx: 0, vy: 0 });
+      if (this.calm.matches || isDrawn(line) || t.tight || Math.abs(dx) + Math.abs(dy) > 4000) Object.assign(s, rest, { vx: 0, vy: 0 });
       else {
         s.vx += (dx * 130 - s.vx * 8) * k;
         s.vy += (dy * 130 - s.vy * 8) * k;
@@ -619,7 +709,11 @@ export class Stage {
       const edge = 30;
       if (Math.max(from.x, c.x, to.x) < cam.x - edge || Math.min(from.x, c.x, to.x) > cam.x + view.clientWidth / cam.z + edge) return [];
       if (Math.max(from.y, c.y, to.y) < cam.y - edge || Math.min(from.y, c.y, to.y) > cam.y + view.clientHeight / cam.z + edge) return [];
-      return [{ a: from, c, b: to, color: t.color, chosen: selection.value?.kind === 'thread' && selection.value.id === t.id }];
+      const arrows = t.arrow && [
+        ...(t.arrow !== 'a' ? [arrowAt(from, c, to, to, this.heightOf(t.b) ?? 0)] : []),
+        ...(t.arrow !== 'b' ? [arrowAt(to, c, from, from, this.heightOf(t.a) ?? 0)] : []),
+      ];
+      return [{ a: from, c, b: to, color: t.color, chosen: selection.value?.kind === 'thread' && selection.value.id === t.id, dashed: t.dashed, arrows }];
     });
     drawThreads(ctx, lines, s, b.line);
     this.dress(b);

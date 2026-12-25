@@ -93,9 +93,9 @@ export function Palette({ colors, value, label = t('color'), onPick }: { colors:
 }
 
 /** One of a few. */
-export function Choice<T extends string>({ label, value, options, onPick }: { label: string; value: T; options: readonly (readonly [T, string])[]; onPick: (v: T) => void }) {
+export function Choice<T extends string>({ label, value, options, tall, onPick }: { label: string; value: T; options: readonly (readonly [T, string])[]; tall?: boolean; onPick: (v: T) => void }) {
   return (
-    <fieldset class="choice">
+    <fieldset class={`choice${tall ? ' tall' : ''}`}>
       <legend>{label}</legend>
       <div>
         {options.map(([id, name]) => <button type="button" key={id} aria-pressed={value === id} onClick={() => onPick(id)}>{name}</button>)}

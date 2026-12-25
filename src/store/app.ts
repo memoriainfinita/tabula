@@ -1,12 +1,14 @@
 // The state of the app: the open board, what is selected, undo, and saving.
 import { computed, effect, signal } from '@preact/signals';
 import { t } from '../i18n/index.ts';
-import { imagesOf } from '../model/file.ts';
-import { copyBoard, cutThread, duplicate, emptyBoard, removePieces, tie } from '../model/ops.ts';
+import { imagesOf, soundsOf } from '../model/file.ts';
+import { copyBoard, cutThread, duplicate, emptyBoard, removePieces, tie, withStuck } from '../model/ops.ts';
 import { dress, lookOf, readLook, type Look } from '../model/look.ts';
+import { HIGHLIGHTS, INKS, NIBS, type Nib } from '../model/ink.ts';
 import type { Board, Piece } from '../model/types.ts';
 import { db, isFull, type BoardRecord, type MaterialRecord } from './db.ts';
 import { forgetAll, show } from './images.ts';
+import { hushSound } from './sounds.ts';
 
 // ---- Messages
 
@@ -29,6 +31,22 @@ export const selection = signal<Selection>(null);
 export const editing = signal<string | null>(null);
 /** Joining two pieces: `from` is the first one, once chosen. */
 export const linking = signal<{ from: string | null } | null>(null);
+/** Drawing by hand: what is in it, or none. Each pencil remembers its colour. */
+export type Pencil = Nib | 'rubber';
+export const drawing = signal<Pencil | null>(null);
+export const inks = signal<Record<Nib, string>>({ pen: INKS[1], marker: INKS[0], highlighter: HIGHLIGHTS[0] });
+let lastPencil: Nib = 'marker';
+export function draw(pencil: Pencil | null = lastPencil) {
+  drawing.value = pencil;
+  if (!pencil) return;
+  if (pencil in NIBS) lastPencil = pencil as Nib;
+  selection.value = editing.value = linking.value = null;
+}
+/** Starts joining, from one piece or from none yet. */
+export function startLink(from: string | null) {
+  drawing.value = null;
+  linking.value = { from };
+}
 const past = signal<Board[]>([]);
 const future = signal<Board[]>([]);
 export const canUndo = computed(() => past.value.length > 0);
@@ -100,7 +118,7 @@ export function removeSelected() {
   if (!b || !s) return;
   editing.value = null;
   if (s.kind === 'thread') commit(cutThread(b, s.id));
-  else commit(removePieces(b, s.ids));
+  else commit(removePieces(b, withStuck(b, s.ids)));
   announce(s.kind === 'thread' ? t('threadCut') : t('removed', { n: s.ids.size }));
   selection.value = null;
 }
@@ -108,7 +126,7 @@ export function removeSelected() {
 export function duplicateSelected() {
   const b = board.value;
   if (!b || !selectedIds.value.size) return;
-  const d = duplicate(b, selectedIds.value);
+  const d = duplicate(b, withStuck(b, selectedIds.value));
   commit(d.board);
   select(d.ids);
 }
@@ -182,7 +200,7 @@ export async function openBoard(id: string): Promise<boolean> {
   past.value = [];
   future.value = [];
   lastKey = '';
-  selection.value = editing.value = linking.value = null;
+  selection.value = editing.value = linking.value = drawing.value = null;
   unsaved.value = false;
   await show(imagesOf(found.board));
   board.value = found.board;
@@ -193,10 +211,11 @@ export async function closeBoard() {
   if (!board.value) return;
   await flush();
   board.value = record = null;
-  selection.value = editing.value = linking.value = null;
+  selection.value = editing.value = linking.value = drawing.value = null;
   past.value = [];
   future.value = [];
   forgetAll();
+  hushSound();
 }
 
 // Another tab saved the board that is open here: show its version, unless there are changes here too.
@@ -298,7 +317,7 @@ export async function dropMaterial(id: string) {
 }
 
 /**
- * Throws away deleted boards and the pictures no board uses. Only when this is the only tab:
+ * Throws away deleted boards, and the pictures and recordings no board uses. Only when this is the only tab:
  * another one may still undo, or have pictures it has not saved a board for yet.
  */
 export async function tidy() {
@@ -307,9 +326,9 @@ export async function tidy() {
     const used = new Set((await d.getAllKeys('materials')).map(String));
     for (const r of await d.getAll('boards')) {
       if (r.trashed) await d.delete('boards', r.id);
-      else for (const id of imagesOf(r.board)) used.add(id);
+      else for (const id of [...imagesOf(r.board), ...soundsOf(r.board)]) used.add(id);
     }
-    for (const id of await d.getAllKeys('images')) if (!used.has(id)) await d.delete('images', id);
+    for (const store of ['images', 'sounds'] as const) for (const id of await d.getAllKeys(store)) if (!used.has(id)) await d.delete(store, id);
   };
   if (!navigator.locks) return;
   await navigator.locks.request('tabula-open', { ifAvailable: true }, async (lock) => { if (lock) await clean(); });

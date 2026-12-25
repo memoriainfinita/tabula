@@ -1,6 +1,6 @@
 // What is kept in the browser. Boards are small and saved whole; pictures live apart, original and thumbnail.
 import { openDB, type DBSchema, type IDBPDatabase } from 'idb';
-import type { Board, ImageMeta } from '../model/types.ts';
+import type { Board, ImageMeta, SoundMeta } from '../model/types.ts';
 
 export interface BoardRecord {
   id: string;
@@ -24,22 +24,32 @@ export interface ImageRecord {
   /** Missing when the original is already small. */
   thumb?: Blob;
 }
+export interface SoundRecord { id: string; meta: SoundMeta; blob: Blob }
 export interface MaterialRecord { id: string; name: string; added: number }
 
 interface Schema extends DBSchema {
   boards: { key: string; value: BoardRecord };
   images: { key: string; value: ImageRecord };
   materials: { key: string; value: MaterialRecord };
+  sounds: { key: string; value: SoundRecord };
 }
+
+/** Told when a tab with an older version keeps this one from opening. */
+export const held: { tell(): void } = { tell() {} };
 
 let opening: Promise<IDBPDatabase<Schema>> | undefined;
 
 export const db = (): Promise<IDBPDatabase<Schema>> =>
-  (opening ??= openDB<Schema>('tabula', 1, {
-    upgrade(d) {
-      d.createObjectStore('boards', { keyPath: 'id' });
-      d.createObjectStore('images', { keyPath: 'id' });
-      d.createObjectStore('materials', { keyPath: 'id' });
+  (opening ??= openDB<Schema>('tabula', 2, {
+    upgrade(d, from) {
+      if (from < 1) for (const name of ['boards', 'images', 'materials'] as const) d.createObjectStore(name, { keyPath: 'id' });
+      if (from < 2) d.createObjectStore('sounds', { keyPath: 'id' });
+    },
+    blocked: () => held.tell(),
+    // A newer version wants to open in another tab: this one lets go, and opens again if it is used.
+    blocking(_now, _next, e) {
+      (e.target as IDBDatabase).close();
+      opening = undefined;
     },
     terminated() {
       opening = undefined;

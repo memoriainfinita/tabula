@@ -53,6 +53,9 @@ export const formatDate = (value: string | number, long = false): string => {
   return new Intl.DateTimeFormat(lang.value, long ? { dateStyle: 'long' } : { day: 'numeric', month: 'short', year: 'numeric' }).format(d);
 };
 
+/** Minutes and seconds. */
+export const formatLength = (seconds: number): string => `${Math.floor(seconds / 60)}:${String(Math.floor(seconds % 60)).padStart(2, '0')}`;
+
 if (typeof document !== 'undefined') effect(() => { document.documentElement.lang = lang.value; });
 
 export type { Key };

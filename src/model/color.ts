@@ -15,6 +15,9 @@ export function inkOn(hex: string): string {
   return (l + 0.05) / 0.067 >= 1.005 / (l + 0.05) ? '#26231f' : '#fbfaf6';
 }
 
+/** Dark enough to be written on with light ink. */
+export const isDark = (hex: string): boolean => inkOn(hex) !== '#26231f';
+
 const toHex = (rgb: readonly number[]) => `#${rgb.map((n) => Math.round(Math.min(255, Math.max(0, n))).toString(16).padStart(2, '0')).join('')}`;
 
 /** `k` of the second colour in the first. */

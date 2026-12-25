@@ -1,15 +1,18 @@
 import { useSignal } from '@preact/signals';
 import { useLayoutEffect, useRef } from 'preact/hooks';
 import { t } from '../i18n/index.ts';
-import { chalkOn, groundColor, lineColor, lookOf } from '../model/look.ts';
+import { isDrawn } from '../model/geometry.ts';
+import { chalkOn, groundColor, isWritable, lineColor, lookOf } from '../model/look.ts';
 import type { Piece } from '../model/types.ts';
 import { Stage } from '../stage/stage.ts';
-import { announcement, board, commit, duplicateSelected, editing, linking, pickForThread, redo, removeSelected, select, selectedIds, selectedPiece, selection, titleOf, undo } from '../store/app.ts';
-import { cropping, filesIn, openFiles, placePhotos, placeText, stage, viewing } from './actions.ts';
+import { announcement, board, commit, draw, drawing, duplicateSelected, editing, linking, pickForThread, redo, removeSelected, select, selectedIds, selectedPiece, selection, titleOf, undo } from '../store/app.ts';
+import { stopRecording } from '../store/sounds.ts';
+import { cropping, filesIn, openFiles, placeFiles, placePhotos, placeText, stage, viewing } from './actions.ts';
 import { CropDialog } from './Crop.tsx';
 import { frameVars, useGround } from './ground.ts';
 import { Outline, outlineOpen } from './Outline.tsx';
-import { Over, Pieces, Pin, Zones } from './Pieces.tsx';
+import { Pencils, Recorder } from './Pencils.tsx';
+import { GroundInk, Over, Pieces, Pin, Zones } from './Pieces.tsx';
 import { change, Tools, turn } from './Tools.tsx';
 import { TopBar } from './TopBar.tsx';
 import { Tray } from './Tray.tsx';
@@ -21,7 +24,7 @@ export function edit(p: Piece) {
     return;
   }
   select([p.id]);
-  editing.value = p.id;
+  if (p.type !== 'sticker') editing.value = p.id;
 }
 
 const EDGES = ['top', 'right', 'bottom', 'left', 'top left', 'top right', 'bottom right', 'bottom left'];
@@ -41,11 +44,13 @@ function onKey(e: KeyboardEvent) {
   if (ctrl && key === 'd' && selectedIds.value.size) { stop(); return duplicateSelected(); }
   if (ctrl && key === 'f') { stop(); outlineOpen.value = true; return; }
   if (e.key === 'Escape') {
-    if (linking.value) linking.value = null;
+    if (drawing.value) draw(null);
+    else if (linking.value) linking.value = null;
     else if (selection.value) selection.value = null;
     else outlineOpen.value = false;
     return;
   }
+  if (key === 'd' && !ctrl && !e.altKey) { stop(); return drawing.value ? draw(null) : draw(); }
   const el = document.activeElement as HTMLElement | null;
   const id = el?.dataset.piece;
   // A thread chosen with the hand leaves the focus nowhere in particular.
@@ -78,7 +83,7 @@ function onKey(e: KeyboardEvent) {
   if (e.altKey) {
     return change((q) => {
       const w = Math.min(20000, Math.max(60, q.w + way[0] * 20));
-      return q.type === 'zone' ? { ...q, w, h: Math.min(20000, Math.max(60, q.h + way[1] * 20)) } : { ...q, w };
+      return 'h' in q ? { ...q, w, h: Math.min(20000, Math.max(60, q.h + way[1] * 20)) } : { ...q, w };
     }, 'size');
   }
   const n = e.shiftKey ? 50 : 10;
@@ -133,6 +138,7 @@ export function BoardView() {
   const mark = useRef<HTMLDivElement>(null);
   const papers = useRef<HTMLDivElement>(null);
   const light = useRef<HTMLDivElement>(null);
+  const stroke = useRef<SVGPathElement>(null);
   const grips = useRef<HTMLDivElement>(null);
   const dropping = useSignal(false);
   const ground = useGround(b.material);
@@ -142,7 +148,7 @@ export function BoardView() {
   if (!stage.current) stage.current = new Stage();
   useLayoutEffect(() => {
     const s = stage.current!;
-    s.start({ view: view.current!, board: surface.current!, edges: edges.current!, pieces: papers.current!, over: over.current!, light: light.current!, grips: grips.current!, canvas: canvas.current!, handles: handles.current!, mark: mark.current! });
+    s.start({ view: view.current!, board: surface.current!, edges: edges.current!, pieces: papers.current!, over: over.current!, light: light.current!, grips: grips.current!, canvas: canvas.current!, handles: handles.current!, mark: mark.current!, stroke: stroke.current! });
     s.onEdit = edit;
     s.fit();
     return () => {
@@ -156,7 +162,7 @@ export function BoardView() {
       if (inField(e) || !e.clipboardData) return;
       const files = [...e.clipboardData.files];
       const text = e.clipboardData.getData('text/plain');
-      if (files.length) void placePhotos(files);
+      if (files.length) void placeFiles(files);
       else if (text) placeText(text);
       else return;
       e.preventDefault();
@@ -168,6 +174,7 @@ export function BoardView() {
       removeEventListener('paste', paste);
       cropping.value = viewing.value = null;
       outlineOpen.value = false;
+      void stopRecording(false);
     };
   }, []);
 
@@ -181,22 +188,23 @@ export function BoardView() {
     if (files.some((f) => /\.tabula$/i.test(f.name))) {
       const id = await openFiles(files);
       if (id) location.hash = `#/${id}`;
-    } else if (files.length) await placePhotos(files, at, folder);
+    } else if (files.length) await placeFiles(files, at, folder);
     else if (folder) await placePhotos([]);
     else if (text) placeText(text, at);
   };
 
   const chosen = selectedPiece.value;
   const size = { width: `${b.w}px`, height: `${b.h}px` };
-  // What is said about a line of chalk on a slate is written on the slate.
-  const written = look.line === 'chalk' && b.material.kind === 'slate';
+  // What is said about a line drawn on a slate or a whiteboard is written there too.
+  const drawn = isDrawn(look.line);
+  const written = drawn && isWritable(b.material);
   return (
-    <div class={`desk material-${b.material.kind} line-${look.line}${written ? ' written' : ''}`} data-theme={look.theme} style={{ ...frameVars(look), '--thread': lineColor(look), '--chalk': chalkOn(b.material), '--ground': groundColor(b.material), '--lamp': `${(b.lamp ?? 0.5) * 100}%` }}>
+    <div class={`desk material-${b.material.kind} ${drawn ? 'line-drawn' : ''}${written ? ' written' : ''}`} data-theme={look.theme} style={{ ...frameVars(look), '--thread': lineColor(look), '--chalk': chalkOn(b.material), '--ground': groundColor(b.material), '--lamp': `${(b.lamp ?? 0.5) * 100}%` }}>
       <a class="skip" href="#tray" onClick={(e) => { e.preventDefault(); document.querySelector<HTMLElement>('#tray button')?.focus(); }}>{t('skipBoard')}</a>
       <TopBar />
       <main
         ref={view}
-        class={`view${linking.value ? ' linking' : ''}`}
+        class={`view${linking.value ? ' linking' : ''}${drawing.value ? ' drawing' : ''}`}
         aria-label={t('boardArea', { name: titleOf(b) })}
         tabIndex={-1}
         onDragOver={(e) => { e.preventDefault(); dropping.value = true; }}
@@ -206,6 +214,7 @@ export function BoardView() {
       >
         <div ref={surface} class="board" style={size}>
           <div class="stuff" style={ground} />
+          <GroundInk />
           <div ref={edges} class="edges" aria-hidden="true">
             {EDGES.map((sides) => <i key={sides} class={sides} data-frame={sides} title={t('dragFrame')} />)}
           </div>
@@ -223,10 +232,11 @@ export function BoardView() {
         <canvas ref={canvas} class="threads" aria-hidden="true" />
         <div ref={over} class="over" aria-hidden="true">
           <Over />
+          <svg class="stroke"><path ref={stroke} /></svg>
         </div>
         <div ref={light} class="light" style={{ '--w': size.width, '--h': size.height }} />
         <div ref={grips} class="grips" aria-hidden="true">
-          <div ref={handles} class={`handles${chosen?.fix === 'magnet' ? ' wide-ring' : ''}`} hidden>
+          <div ref={handles} class={`handles${chosen?.fix === 'magnet' || chosen?.fix === 'peg' ? ' wide-ring' : ''}`} hidden>
             {chosen && (
               <>
                 <i data-handle="left" title={t('dragCorner')} />
@@ -248,6 +258,8 @@ export function BoardView() {
           <button type="button" onClick={() => { linking.value = null; }}>{t('cancel')}</button>
         </div>
       )}
+      <Pencils />
+      <Recorder />
       <Tray />
       {outlineOpen.value && <Outline />}
       {viewing.value && <Viewer id={viewing.value} />}

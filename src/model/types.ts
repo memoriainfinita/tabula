@@ -23,10 +23,23 @@ export function safeLink(value: string): string | null {
   }
 }
 
-export const THEMES = ['detective', 'chalk', 'night'] as const;
-/** What joins the pieces: a thread of wool, or a line of chalk drawn on the board. */
-export const LINES = ['wool', 'chalk'] as const;
-export const FIXES = ['pin', 'magnet', 'tape'] as const;
+export const THEMES = ['detective', 'chalk', 'night', 'white', 'studio', 'travel'] as const;
+/** What joins the pieces: something that goes from one to another, or a line drawn on the board. */
+export const LINES = ['wool', 'twine', 'fine', 'cable', 'chalk', 'marker'] as const;
+export const FIXES = ['pin', 'magnet', 'tape', 'peg'] as const;
+export const PAPERS = ['lines', 'grid', 'torn', 'plain', 'napkin'] as const;
+export const SHAPES = ['question', 'alert', 'check', 'cross', 'star', 'heart', 'arrow', 'eye'] as const;
+
+const stroke = v.object({
+  c: color,
+  /** Width. */
+  w: num(0.5, 200),
+  /** A highlighter: what is under it shows through. */
+  soft: v.optional(v.boolean()),
+  /** x, y, x, y… from the top left corner of what it is drawn on. */
+  p: v.pipe(v.array(num(-100000, 100000)), v.minLength(2), v.maxLength(4000), v.check((p) => p.length % 2 === 0)),
+});
+const ink = v.optional(v.pipe(v.array(stroke), v.maxLength(20000)));
 
 const base = {
   id,
@@ -42,6 +55,7 @@ const base = {
   fix: v.picklist([...FIXES, 'none']),
   date: v.optional(v.pipe(v.string(), v.regex(/^\d{4}-\d{2}-\d{2}$/))),
   link: v.optional(v.pipe(v.string(), v.maxLength(4000), v.check((s) => safeLink(s) !== null))),
+  ink,
 };
 
 const cropSchema = v.pipe(
@@ -74,11 +88,27 @@ const note = v.object({
 const clip = v.object({ ...base, type: v.literal('clip'), title: short, text });
 const swatch = v.object({ ...base, type: v.literal('swatch'), text: short, color });
 const zone = v.object({ ...base, type: v.literal('zone'), text: short, color, h: num(20, MAX_SIDE) });
+/** A larger paper, for long texts and for drawing. `h` is the least it measures: it grows with what is written. */
+const sheet = v.object({ ...base, type: v.literal('sheet'), paper: v.picklist(PAPERS), text, h: num(20, MAX_SIDE) });
+/** Each line of the text is something to do; `done` says which are, line by line. */
+const list = v.object({ ...base, type: v.literal('list'), title: short, text, done: v.pipe(v.array(v.boolean()), v.maxLength(20001)) });
+const person = v.object({ ...base, type: v.literal('person'), title: short, text, image: v.optional(id) });
+const stamp = v.object({ ...base, type: v.literal('stamp'), text: short, color });
+const sticker = v.object({ ...base, type: v.literal('sticker'), text: short, shape: v.picklist(SHAPES), color });
+const voice = v.object({ ...base, type: v.literal('voice'), text: short, sound: id, seconds: num(0, 1e6) });
 
-export const pieceSchema = v.variant('type', [photo, note, clip, swatch, zone]);
-export const threadSchema = v.object({ id, a: id, b: id, color, label: short });
+export const pieceSchema = v.variant('type', [photo, note, clip, swatch, zone, sheet, list, person, stamp, sticker, voice]);
+export const threadSchema = v.object({
+  id, a: id, b: id, color, label: short,
+  /** Pulled straight instead of hanging. */
+  tight: v.optional(v.boolean()),
+  /** Broken, for what is not certain. */
+  dashed: v.optional(v.boolean()),
+  /** Which of the two it points to. */
+  arrow: v.optional(v.picklist(['a', 'b', 'both'])),
+});
 
-export const BUILTIN = ['cork', 'slate', 'wall', 'paper', 'plain'] as const;
+export const BUILTIN = ['cork', 'slate', 'white', 'wood', 'map', 'wall', 'paper', 'plain'] as const;
 const material = v.variant('kind', [
   v.object({ kind: v.picklist(BUILTIN), color: v.optional(color) }),
   v.object({ kind: v.literal('own'), image: id, fit: v.picklist(['tile', 'cover']) }),
@@ -97,6 +127,8 @@ export const boardSchema = v.pipe(
     fix: v.optional(v.picklist(FIXES)),
     /** Where the lamp of the night is, from 0 to 1 across the board. */
     lamp: v.optional(num(0, 1)),
+    /** Drawn on the board itself. */
+    ink,
     pieces: v.pipe(v.array(pieceSchema), v.maxLength(20000)),
     threads: v.pipe(v.array(threadSchema), v.maxLength(40000)),
   }),
@@ -109,6 +141,18 @@ export const boardSchema = v.pipe(
 export type Piece = v.InferOutput<typeof pieceSchema>;
 export type Photo = v.InferOutput<typeof photo>;
 export type Zone = v.InferOutput<typeof zone>;
+export type Clip = v.InferOutput<typeof clip>;
+export type Sheet = v.InferOutput<typeof sheet>;
+export type List = v.InferOutput<typeof list>;
+export type Person = v.InferOutput<typeof person>;
+export type Stamp = v.InferOutput<typeof stamp>;
+export type Sticker = v.InferOutput<typeof sticker>;
+export type Voice = v.InferOutput<typeof voice>;
+export type Stroke = v.InferOutput<typeof stroke>;
+export type Paper = (typeof PAPERS)[number];
+export type Shape = (typeof SHAPES)[number];
+/** Stuck on something: it goes where that goes. */
+export const isStuck = (p: Piece): boolean => p.type === 'stamp' || p.type === 'sticker';
 export type Thread = v.InferOutput<typeof threadSchema>;
 export type Theme = (typeof THEMES)[number];
 export type Line = (typeof LINES)[number];
@@ -127,5 +171,7 @@ export interface ImageMeta {
   /** When the photo was taken, `YYYY-MM-DDTHH:MM:SS`, if it says so. */
   taken?: string;
 }
+
+export interface SoundMeta { id: string; name: string; type: string; seconds: number }
 
 export const newId = (): string => crypto.randomUUID();

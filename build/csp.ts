@@ -8,6 +8,7 @@ const DIRECTIVES: Record<string, string[]> = {
   'style-src': ["'self'"],
   'font-src': ["'self'"],
   'img-src': ["'self'", 'blob:'],
+  'media-src': ['blob:'],
   'worker-src': ["'self'"],
   'connect-src': ["'self'"],
   'manifest-src': ["'self'"],

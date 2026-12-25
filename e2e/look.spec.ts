@@ -111,7 +111,7 @@ test('the lamp moves by hand and with the keyboard, and the light with it', asyn
 test('the example shows the way to a board of your own', async ({ page }) => {
   await page.goto('/');
   await page.getByRole('link', { name: 'Empieza por aquí' }).click();
-  await expect(page.locator('.piece')).toHaveCount(11);
+  await expect(page.locator('.piece')).toHaveCount(12);
   await page.locator('.piece').getByRole('button', { name: 'Colgar un tablero' }).click();
   await expect(page.getByText('Suelta aquí unas fotos')).toBeVisible();
   await expect(page.locator('.piece')).toHaveCount(0);

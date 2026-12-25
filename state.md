@@ -13,9 +13,9 @@ Tablón de investigación en pantalla, como los del FBI: fotos, notas y recortes
 
 ## Status
 
-**Retomar por:** decidir con el usuario qué mejora sigue.
+**Retomar por:** decidir con el usuario si se publica lo que está en local (piezas nuevas, dibujo, voz, temas e hilos).
 
-**Fase:** publicado, en `memoriainfinita/tabula` y `https://memoriainfinita.github.io/tabula/`. El rediseño (temas, colores del fondo, tiza, imanes, tablero de ejemplo) se publicó el 2026-12-25; tirar del marco va después. La carpeta sigue en `0_draft`.
+**Fase:** publicado, en `memoriainfinita/tabula` y `https://memoriainfinita.github.io/tabula/`. El rediseño (temas, colores del fondo, tiza, imanes, tablero de ejemplo) y tirar del marco se publicaron el 2026-12-25. Las piezas nuevas, el dibujo a mano, la voz, los tres temas nuevos y los tipos de hilo están terminados y con commit en local, sin subir. La carpeta sigue en `0_draft`.
 
 - `PRD.md`: objetivo, usos, aspecto, dispositivos, requisitos y tecnología decididos
 - `design.md`: diseño de uso y técnico aprobado
@@ -26,7 +26,8 @@ Tablón de investigación en pantalla, como los del FBI: fotos, notas y recortes
 - Pruebas: `pnpm test` (modelo) y `pnpm e2e` (la app compilada, en Firefox, Chrome y Chrome con dedos simulados)
 - `.github/workflows/ci.yml` prueba y publica en GitHub Pages al subir a `main`. Un cambio solo de documentación no lanza nada
 - Las imágenes de `docs/`, `public/icons`, `public/social.png`, `src/assets` salen de `scripts/`
-- Sin probar: Safari, un móvil o una tableta reales, y un lector de pantalla de verdad (sí axe y el teclado)
+- Las medidas de los papeles están en dos sitios que tienen que coincidir: `src/styles/app.css` (pantalla) y `src/stage/shapes.ts` con `paint.ts` (imagen exportada)
+- Sin probar: grabar con un micrófono real (las pruebas usan uno simulado), Safari, un móvil o una tableta reales, y un lector de pantalla de verdad (sí axe y el teclado)
 
 ## Patterns
 
@@ -35,8 +36,9 @@ Tablón de investigación en pantalla, como los del FBI: fotos, notas y recortes
 - [pruebas] Sin trazas de Playwright en la primera pasada: con ellas la batería pasaba de minuto y medio a ocho. Confirmed 2026-12.
 
 - [firefox] Con cientos de fotos, al soltar una pieza Firefox puede mandar un `pointermove` sin botones en vez del `pointerup`: `stage.ts` lo trata como soltar. Confirmed 2026-12.
+- [papel] Las rayas de los papeles llevan el borde difuminado: con borde duro, giradas o vistas de lejos, Firefox las pintaba a trozos. Confirmed 2026-12.
+- [pruebas] `focus()` de Playwright quita antes el foco de donde estaba y cierra la escritura de la pieza: para pasar de un campo a otro, hacer clic. Confirmed 2026-12.
 
 ## TODO
 
-- [ ] Bien recibido para después: dibujo a mano y rotulador; papel rayado, ficha de persona, lista de tareas, sellos, nota de voz; más temas (pizarra blanca, estudio, viaje); más tipos de hilo
 - [ ] Probar la app en un móvil y una tableta reales

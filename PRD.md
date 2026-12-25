@@ -36,7 +36,7 @@ Material, no de diagrama:
 
 - Referencia visual aprobada: `maqueta/temas.html` (2026-12-25), sobre la primera, `maqueta/index.html`
 - Chinchetas, que se pueden mover dentro de la pieza para que el hilo no tape el texto
-- Cinta adhesiva e imán como alternativas a la chincheta
+- Cinta adhesiva, imán y pinza como alternativas a la chincheta
 - Papel con sombra
 - Hilo que cuelga y se mueve al arrastrar lo que une
 - Letra manuscrita libre incluida en la app, igual en todos los equipos
@@ -47,8 +47,26 @@ Material, no de diagrama:
 - Detective: corcho, hilo de lana, chinchetas
 - Pizarra de tiza: hilos y zonas dibujados con tiza, imanes
 - Noche: corcho a oscuras bajo una lámpara que se mueve
+- Pizarra blanca: líneas de rotulador, imanes
+- Estudio: pared clara, hilo fino, cinta
+- Viaje: mapa antiguo, cordel, pinzas
 - Cada tema es un punto de partida: el fondo, su color, el hilo y la sujeción se cambian por separado
 - Al cambiar de tema cambian las sujeciones y los hilos que seguían el anterior; los elegidos aparte se quedan
+
+### Piezas
+
+- Foto, nota, recorte, muestra de color y zona
+- Papel rayado, de cuadrícula, arrancado de libreta, liso y servilleta
+- Lista de tareas que se tachan
+- Ficha de persona con foto, nombre y líneas
+- Sellos y pegatinas
+- Nota de voz en cinta de casete, grabada o de un archivo
+- Dibujo a mano sobre cualquier pieza o sobre el tablero, con bolígrafo, rotulador, subrayador y goma
+
+### Hilos
+
+- Lana, cordel, hilo fino, cable, tiza y rotulador
+- Colgando o tenso, continuo o a trazos (sin confirmar), con flecha en un sentido o en los dos
 
 ### Ejemplo
 
@@ -58,13 +76,13 @@ Material, no de diagrama:
 ### Disposición
 
 - Arriba, lo del tablero: cambiar de tablero, buscar, tema, tamaño, exportar
-- Abajo, una repisa con lo que se pone en él: foto, nota, recorte, color, hilo; a la derecha, deshacer y zoom
+- Abajo, una repisa con lo que se pone en él: foto, nota, papel, sello, voz, color, zona, dibujar, hilo; a la derecha, deshacer y zoom
 - Junto a la pieza elegida, sus acciones: color, escribir, hilo, más y quitar. Se gira con el tirador
 
 ### Material de la pizarra
 
 - Se elige por tablero
-- La app trae varios: corcho, pizarra, pared, papel y liso
+- La app trae varios: corcho, pizarra, pizarra blanca, madera, mapa, pared, papel y liso
 - El color se elige entre varios por material, pizarra negra incluida, o uno cualquiera
 - El usuario puede poner el suyo subiendo una imagen
 - Al subirla elige si se repite como textura o si cubre el tablero
@@ -113,9 +131,12 @@ Detalle en `design.md`.
 
 - Medido en la app terminada, el 2026-12-24, con 300 fotos de 1600 px y 150 hilos: mover 59-60, zoom 40-58 y arrastrar 58 en Firefox; mover 59-60, zoom 46-52 y arrastrar 59 en Chrome
 - Con los temas, el 2026-12-25, mismas fotos e hilos: mover 58-60, zoom 32-60 y arrastrar 46-58 en Firefox; mover 54-57, zoom 46-53 y arrastrar 54-57 en Chrome. El primer zoom tras abrir es el lento, igual que en la versión anterior
+- Con dibujos y sellos, el 2026-12-25, 300 fotos de 1600 px (100 con un dibujo encima), 30 sellos y 150 hilos, dos veces: mover 54-56, zoom 38-57 y arrastrar 59-60 en Firefox; mover 56, zoom 31-43 y arrastrar 58 en Chrome
 
 ## Fuera
 
+- Mapas en vivo
+- Vistas previas de enlaces
 - Bloques de código
 - Markdown
 - Modo foco

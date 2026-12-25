@@ -193,7 +193,7 @@ test('a photo is cropped, and whole again', async ({ page }) => {
 test('material, own material and size', async ({ page }) => {
   await newBoard(page);
   await page.getByRole('button', { name: 'Tema', exact: true }).click();
-  await page.getByRole('button', { name: 'Papel' }).click();
+  await page.locator('.panel').getByRole('button', { name: 'Papel' }).click();
   expect((await saved(page)).material.kind).toBe('paper');
   await page.locator('.add input').setInputFiles(await picture(page, 'madera.png', 200, 200, '#642'));
   await page.getByRole('button', { name: 'Se repite' }).click();

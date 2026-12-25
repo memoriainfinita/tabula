@@ -40,14 +40,47 @@ test('one finger moves, two zoom, two taps write', async ({ page, context }) => 
 
 test('nothing spills over the sides, and the tools are at hand', async ({ page }) => {
   await newBoard(page);
-  await press(page, 'Color');
-  await expect(page.locator('.tools')).toBeVisible();
-  const out = await page.evaluate(() =>
-    [...document.querySelectorAll('.top *, .tray button, .tools, .tools *')]
+  const spilt = () => page.evaluate(() =>
+    [...document.querySelectorAll('.top *, .tray button, .tools, .tools *, .pencils *, .panel *')]
       .filter((e) => {
         const r = e.getBoundingClientRect();
         return r.width && (r.right > innerWidth + 1 || r.left < -1);
       })
       .map((e) => e.className || e.textContent));
-  expect(out).toEqual([]);
+  await press(page, 'Más');
+  expect(await spilt()).toEqual([]);
+  await page.locator('.panel').getByRole('button', { name: 'Color', exact: true }).click();
+  await expect(page.locator('.tools')).toBeVisible();
+  expect(await spilt()).toEqual([]);
+  await page.keyboard.press('Escape');
+  await press(page, 'Dibujar');
+  await expect(page.locator('.pencils')).toBeVisible();
+  expect(await spilt()).toEqual([]);
+});
+
+test('one finger draws and two move the board', async ({ page, context }) => {
+  const cdp = await context.newCDPSession(page);
+  await newBoard(page);
+  await press(page, 'Papel');
+  await page.locator('.panel').getByRole('button', { name: 'Servilleta' }).click();
+  await expect(page.locator('.pencils')).toBeVisible();
+  await page.waitForTimeout(700);
+  const c = await center(page.locator('.piece.sheet'));
+  const draw = async () => {
+    await touch(cdp, 'touchStart', [c]);
+    for (let i = 1; i <= 6; i++) await touch(cdp, 'touchMove', [{ x: c.x + i * 9, y: c.y + i * 5 }]);
+    await touch(cdp, 'touchEnd', []);
+  };
+  await draw();
+  const ink = async () => ((await saved(page)).pieces[0].ink as unknown[] | undefined)?.length ?? 0;
+  expect(await ink()).toBe(1);
+  const before = await center(page.locator('.piece.sheet'));
+  // The second finger comes a little later, as it does: what the first one drew until then is not a stroke.
+  await touch(cdp, 'touchStart', [{ x: 150, y: 420, id: 0 }]);
+  await touch(cdp, 'touchMove', [{ x: 153, y: 420, id: 0 }]);
+  await touch(cdp, 'touchStart', [{ x: 153, y: 420, id: 0 }, { x: 250, y: 420, id: 1 }]);
+  for (let i = 1; i <= 5; i++) await touch(cdp, 'touchMove', [{ x: 153, y: 420 + i * 12, id: 0 }, { x: 250, y: 420 + i * 12, id: 1 }]);
+  await touch(cdp, 'touchEnd', []);
+  expect(await ink()).toBe(1);
+  await expect.poll(async () => (await center(page.locator('.piece.sheet'))).y - before.y).toBeGreaterThan(30);
 });

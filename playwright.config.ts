@@ -1,8 +1,8 @@
 import { defineConfig, devices } from '@playwright/test';
 
-// End-to-end tests against the production build: `pnpm build` first. Browsers are muted.
-const firefox = { ...devices['Desktop Firefox'], launchOptions: { firefoxUserPrefs: { 'media.volume_scale': '0.0' } } };
-const muted = { channel: 'chrome', launchOptions: { args: ['--mute-audio'] } };
+// End-to-end tests against the production build: `pnpm build` first. Browsers are muted, and their microphone is a made-up one.
+const firefox = { ...devices['Desktop Firefox'], launchOptions: { firefoxUserPrefs: { 'media.volume_scale': '0.0', 'media.navigator.streams.fake': true, 'media.navigator.permission.disabled': true } } };
+const muted = { channel: 'chrome', launchOptions: { args: ['--mute-audio', '--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream'] } };
 
 export default defineConfig({
   testDir: 'e2e',

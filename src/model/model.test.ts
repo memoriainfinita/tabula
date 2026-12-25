@@ -2,12 +2,13 @@ import { downloadZip } from 'client-zip';
 import { describe, expect, it, vi } from 'vitest';
 import { inkOn } from './color.ts';
 import { pack, unpack, type OpenError, type StoredImage } from './file.ts';
-import { boundsOf, distanceToCurve, insideZone, movePin, resize, toBoard, toPiece, type Point } from './geometry.ts';
+import { arrowAt, boundsOf, distanceToCurve, insideZone, movePin, resize, toBoard, toPiece, type Point } from './geometry.ts';
+import { drawOn, follow, rubAt } from './ink.ts';
 import { chalkOn, dress, lineColor, lookOf, readLook, THEME_LOOK } from './look.ts';
 import { readExif, stripMetadata } from './metadata.ts';
-import { addPieces, copyBoard, duplicate, emptyBoard, layOut, lower, makeNote, makePhoto, makeZone, matches, raise, removePieces, setSize, stretch, tie, updatePieces, viewingOrder } from './ops.ts';
+import { addPieces, copyBoard, duplicate, emptyBoard, layOut, lower, makeList, makeNote, makePhoto, makeStamp, makeVoice, makeZone, matches, raise, relist, removePieces, setSize, stretch, tie, updatePieces, viewingOrder, withStuck } from './ops.ts';
 import * as v from 'valibot';
-import { boardSchema, safeLink, type Board, type ImageMeta, type Photo, type Piece, type Zone } from './types.ts';
+import { boardSchema, safeLink, type Board, type ImageMeta, type List, type Photo, type Piece, type Voice, type Zone } from './types.ts';
 import { unzip } from './unzip.ts';
 
 const image = (id: string, taken?: string): ImageMeta => ({ id, name: `${id}.jpg`, type: 'image/jpeg', w: 400, h: 300, ...(taken && { taken }) });
@@ -144,6 +145,65 @@ describe('board', () => {
   });
 });
 
+describe('drawing', () => {
+  const b = emptyBoard('b');
+  const look = { c: '#c4242c', w: 8 };
+  const photo = { ...makePhoto(b, { x: 500, y: 300 }, image('pic')), r: 0, frame: false } as Photo;
+  const box = boundsOf(photo);
+  const across = Array.from({ length: 40 }, (_, i) => ({ x: box.x - 100 + i * 10, y: box.y + 40 }));
+  const drawn = drawOn(addPieces(b, [photo]), across, look);
+  it('leaves each part on what it went over', () => {
+    expect(drawn.ink).toHaveLength(1);
+    expect(drawn.pieces[0].ink).toHaveLength(1);
+    expect(drawn.ink![0].p[0]).toBe(box.x - 100);
+    expect(drawn.pieces[0].ink![0].p[1]).toBeCloseTo(40);
+  });
+  it('rubs out only what is under the rubber', () => {
+    const left = rubAt(drawn, { x: box.x + 60, y: box.y + 40 }, 8);
+    expect(left.pieces[0].ink).toBeUndefined();
+    expect(left.ink).toHaveLength(1);
+    expect(rubAt(drawn, { x: box.x + 60, y: box.y + 140 }, 8)).toBe(drawn);
+  });
+  it('goes on circling the same thing when the photo changes size', () => {
+    const p = { ...photo, ink: [{ ...look, p: [photo.w / 2, 30, photo.w, 60] }] };
+    const [s] = follow(p, { ...p, w: p.w * 2 }).ink!;
+    expect(s.w).toBeCloseTo(16);
+    s.p.forEach((n, i) => expect(n).toBeCloseTo([p.w, 60, p.w * 2, 120][i], 1));
+  });
+  it('a stroke longer than a file admits is cut into several', () => {
+    const wild = Array.from({ length: 5000 }, (_, i) => ({ x: 100 + (i % 2) * 60, y: 700 + i / 50 }));
+    const long = drawOn(b, wild, look);
+    expect(long.ink!.length).toBeGreaterThan(1);
+    expect(v.is(boardSchema, long)).toBe(true);
+  });
+});
+
+describe('what is on the pieces', () => {
+  const b = emptyBoard('b');
+  it('ticks stay with their line when lines come and go', () => {
+    expect(relist('a\nb\nc', [false, true, false], 'a\nnew\nb\nc')).toEqual([false, false, true, false]);
+    expect(relist('a\nb\nc', [false, true, true], 'b\nc')).toEqual([true, true]);
+    expect(relist('a\nb', [false, true], 'a\nbcd')).toEqual([false, true]);
+  });
+  it('a stamp goes with the paper it is on, and stays without it', () => {
+    const paper = { ...makeNote(b, { x: 500, y: 300 }), r: 0 };
+    const at = boundsOf(paper);
+    const on = { ...makeStamp('No', '#c4242c')(b, { x: 500, y: 300 }), id: 'on', x: at.x + at.w / 2, y: at.y + 30, z: 9 };
+    const off = { ...on, id: 'off', x: at.x + 700 };
+    const under = { ...on, id: 'under', z: -9 };
+    expect([...withStuck({ ...b, pieces: [under, paper, on, off] }, new Set([paper.id]))].sort()).toEqual([paper.id, 'on'].sort());
+  });
+  it('an arrow stops short of the paper it points at', () => {
+    const paper = { ...makeNote(b, { x: 600, y: 300 }), r: 0, at: 0.5 };
+    const box = boundsOf(paper);
+    const y = box.y + 20;
+    const arrow = arrowAt({ x: 0, y }, { x: 300, y }, { x: 600, y }, paper, box.h);
+    expect(arrow.x).toBeLessThan(box.x);
+    expect(arrow.x).toBeGreaterThan(box.x - 30);
+    expect(arrow.angle).toBeCloseTo(0);
+  });
+});
+
 describe('look', () => {
   const b = emptyBoard('b');
   const [n1, n2, n3] = [100, 400, 900].map((x) => makeNote(b, { x, y: 200 }));
@@ -249,7 +309,7 @@ describe('.tabula file', () => {
     pic: { meta: image('pic', '2025-08-03T19:20:21'), blob: new Blob([jpeg], { type: 'image/jpeg' }) },
     mat: { meta: { ...image('mat'), type: 'image/avif' }, blob: new Blob(['raw']) },
   };
-  const options = { get: async (id: string) => stored[id], redraw: async () => new Blob(['redrawn'], { type: 'image/png' }) };
+  const options = { get: async (id: string) => stored[id], getSound: async () => undefined, redraw: async () => new Blob(['redrawn'], { type: 'image/png' }) };
 
   it('goes out and back, cleaned, with new ids', async () => {
     const back = await unpack(await pack(board, { ...options, keepMetadata: false }));
@@ -268,6 +328,17 @@ describe('.tabula file', () => {
     const back = await unpack(await pack(board, { ...options, keepMetadata: true }));
     expect(new Uint8Array(await back.images[0].blob.arrayBuffer())).toEqual(jpeg);
   });
+  it('takes voices, drawings and ticks along', async () => {
+    const meta = { id: 'tape', name: 'Inés.webm', type: 'audio/webm', seconds: 4.2 };
+    const list = { ...(makeList(b, { x: 300, y: 300 }) as List), text: 'a\nb', done: [true, false], ink: [{ c: '#c4242c', w: 8, p: [1, 2, 3, 4] }] };
+    const from = addPieces(b, [makeVoice(b, { x: 600, y: 300 }, meta, 'Inés'), list]);
+    const back = await unpack(await pack(from, { ...options, getSound: async () => ({ meta, blob: new Blob(['hiss']) }), keepMetadata: false }));
+    const [voice, kept] = back.board.pieces as [Voice, List];
+    expect(voice.sound).toBe(back.sounds[0].meta.id);
+    expect(voice.sound).not.toBe('tape');
+    expect(await back.sounds[0].blob.text()).toBe('hiss');
+    expect(kept).toEqual({ ...list, id: kept.id });
+  });
   it('refuses what it cannot read', async () => {
     const file = await pack(board, { ...options, keepMetadata: true });
     const swap = async (from: string, to: string) => {
@@ -279,7 +350,9 @@ describe('.tabula file', () => {
     };
     const why = async (f: Blob) => unpack(f).then(() => 'opened', (e: OpenError) => e.reason);
     expect(await why(await swap('"title"', '"title"'))).toBe('opened');
-    expect(await why(await swap('"version": 2', '"version": 3'))).toBe('newer');
+    // From before there were voices
+    expect(await why(await swap('"version":3', '"version":2'))).toBe('opened');
+    expect(await why(await swap('"version":3', '"version":4'))).toBe('newer');
     expect(await why(await swap(photo.id, 'someone-else'))).toBe('broken');
     expect(await why(await swap('images/pic.jpg', '../pic.jpg'))).toBe('broken');
     expect(await why(new Blob(['hello']))).toBe('broken');

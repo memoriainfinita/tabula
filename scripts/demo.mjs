@@ -76,7 +76,7 @@ for (const [i, [x, y]] of [[260, 90], [700, 70], [230, 650], [1200, 120]].entrie
 for (const [text, x, y] of [['Who lit the lamp on the 14th?', 960, 330], ['Ask at the harbour:\n– boat log\n– tide table', 540, 650], ['He never learned to swim', 1560, 170]]) {
   await shelf('Note'); await page.keyboard.type(text); await hang(x, y);
 }
-await shelf('Clipping');
+await shelf('Paper'); await page.locator('#tray .kinds').getByRole('button', { name: 'Clipping' }).click();
 await page.keyboard.type('Light seen burning in empty tower');
 await page.keyboard.press('Tab');
 await page.keyboard.type('Fishermen returning on Thursday night say the lamp was lit from nine until dawn, although the station has had no keeper since October. The harbour master could offer no explanation.');

@@ -1,8 +1,8 @@
 import { useEffect, useState } from 'preact/hooks';
 import { t } from '../i18n/index.ts';
-import { GROUND_COLORS, groundColor, lineColor, lookOf, THEME_LOOK } from '../model/look.ts';
+import { frameOf, GROUND_COLORS, groundColor, lineColor, lookOf, THEME_LOOK } from '../model/look.ts';
 import { setSize, smallestSize } from '../model/ops.ts';
-import { BUILTIN, MAX_SIDE, THEMES, type Board, type Material, type Theme } from '../model/types.ts';
+import { BUILTIN, FIXES, LINES, MAX_SIDE, THEMES, type Board, type Material, type Theme } from '../model/types.ts';
 import { addMaterial, board, commit, dressBoard, dropMaterial, loadMaterials, materials, say } from '../store/app.ts';
 import { isFull } from '../store/db.ts';
 import { show, shown, takeIn } from '../store/images.ts';
@@ -11,21 +11,22 @@ import { Choice, Menu, Palette } from './common.tsx';
 import { frameVars, useGround } from './ground.ts';
 import { outlineOpen } from './Outline.tsx';
 
-const THEME_NAME = { detective: 'detective', chalk: 'chalkTheme', night: 'night' } as const;
+const THEME_NAME = { detective: 'detective', chalk: 'chalkTheme', night: 'night', white: 'whiteTheme', studio: 'studio', travel: 'travel' } as const;
+const LINE_KIND = { wool: 'wool', twine: 'twine', fine: 'fine', cable: 'cable', chalk: 'chalk', marker: 'marker' } as const;
 
 function ThemeButton({ theme, on }: { theme: Theme; on: boolean }) {
   const look = THEME_LOOK[theme];
-  const ground = useGround(look.material, 130);
+  const ground = useGround(look.material, 0.31);
   return (
     <button type="button" aria-pressed={on} onClick={() => dressBoard(look)}>
-      <i class={`sample ${theme}`} style={{ ...ground, ...frameVars(look), '--thread': lineColor(look) }} />
+      <i class={`sample ${theme}`} style={{ ...ground, ...frameVars(look), ...(!frameOf(look).edge && { borderColor: 'transparent' }), '--thread': lineColor(look) }} />
       {t(THEME_NAME[theme])}
     </button>
   );
 }
 
 function Ground({ material }: { material: Material }) {
-  return <i style={useGround(material, 150)} />;
+  return <i style={useGround(material, 0.36)} />;
 }
 
 function ThemeMenu({ b }: { b: Board }) {
@@ -79,8 +80,8 @@ function ThemeMenu({ b }: { b: Board }) {
       {m.kind === 'own'
         ? <Choice label={t('fit')} value={m.fit} options={[['cover', t('fitCover')], ['tile', t('fitTile')]]} onPick={(fit) => put({ ...m, fit })} />
         : <Palette label={t('groundColor')} colors={GROUND_COLORS[m.kind]} value={groundColor(m).toLowerCase()} onPick={(color) => dressBoard({ material: color === GROUND_COLORS[m.kind][0] ? { kind: m.kind } : { kind: m.kind, color } }, 'ground')} />}
-      <Choice label={t('line')} value={look.line} options={[['wool', t('wool')], ['chalk', t('chalk')]]} onPick={(line) => dressBoard({ line })} />
-      <Choice label={t('fixing')} value={look.fix} options={[['pin', t('pin')], ['magnet', t('magnet')], ['tape', t('tape')]]} onPick={(fix) => dressBoard({ fix })} />
+      <Choice label={t('line')} value={look.line} options={LINES.map((line) => [line, t(LINE_KIND[line])] as const)} onPick={(line) => dressBoard({ line })} />
+      <Choice label={t('fixing')} value={look.fix} options={FIXES.map((fix) => [fix, t(fix)] as const)} onPick={(fix) => dressBoard({ fix })} />
     </>
   );
 }

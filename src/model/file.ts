@@ -3,16 +3,25 @@ import { downloadZip } from 'client-zip';
 import * as v from 'valibot';
 import { stripMetadata } from './metadata.ts';
 import { copyBoard } from './ops.ts';
-import { boardSchema, newId, type Board, type ImageMeta } from './types.ts';
+import { boardSchema, newId, type Board, type ImageMeta, type SoundMeta } from './types.ts';
 import { unzip } from './unzip.ts';
 
-/** 2 added themes, slate, chalk and magnets, which the first version would refuse as damaged. */
-export const VERSION = 2;
+/**
+ * An older app would refuse a newer file as damaged; the number lets it say why. 2 added themes, slate, chalk and magnets;
+ * 3, drawings, sheets, lists, people, stamps, recordings, and more kinds of thread and ground.
+ */
+export const VERSION = 3;
 const EXT = {
   'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp', 'image/gif': 'gif', 'image/avif': 'avif', 'image/svg+xml': 'svg', 'image/bmp': 'bmp',
 } as const;
 type ImageType = keyof typeof EXT;
 export const isImageType = (type: string): type is ImageType => type in EXT;
+
+const SOUND_EXT = {
+  'audio/webm': 'webm', 'audio/mp4': 'm4a', 'audio/ogg': 'ogg', 'audio/mpeg': 'mp3', 'audio/wav': 'wav', 'audio/flac': 'flac', 'audio/aac': 'aac',
+} as const;
+type SoundType = keyof typeof SOUND_EXT;
+export const isSoundType = (type: string): type is SoundType => type in SOUND_EXT;
 
 const side = v.pipe(v.number(), v.integer(), v.minValue(1), v.maxValue(100000));
 const fileSchema = v.object({
@@ -28,17 +37,28 @@ const fileSchema = v.object({
     taken: v.optional(v.pipe(v.string(), v.regex(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}$/))),
     file: v.pipe(v.string(), v.regex(/^images\/[\w-][\w.-]*$/)),
   })), v.maxLength(20000)),
+  sounds: v.optional(v.pipe(v.array(v.object({
+    id: v.pipe(v.string(), v.regex(/^[\w-]{1,64}$/)),
+    name: v.pipe(v.string(), v.maxLength(1000)),
+    type: v.picklist(Object.keys(SOUND_EXT) as SoundType[]),
+    seconds: v.pipe(v.number(), v.finite(), v.minValue(0), v.maxValue(1e6)),
+    file: v.pipe(v.string(), v.regex(/^sounds\/[\w-][\w.-]*$/)),
+  })), v.maxLength(20000))),
 });
 
 export function imagesOf(b: Board): Set<string> {
-  const ids = new Set(b.pieces.flatMap((p) => (p.type === 'photo' ? [p.image] : [])));
+  const ids = new Set(b.pieces.flatMap((p) => ('image' in p && p.image ? [p.image] : [])));
   if (b.material.kind === 'own') ids.add(b.material.image);
   return ids;
 }
 
+export const soundsOf = (b: Board): Set<string> => new Set(b.pieces.flatMap((p) => (p.type === 'voice' ? [p.sound] : [])));
+
+export interface StoredSound { meta: SoundMeta; blob: Blob }
 export interface StoredImage { meta: ImageMeta; blob: Blob }
 export interface PackOptions {
   get(id: string): Promise<StoredImage | undefined>;
+  getSound(id: string): Promise<StoredSound | undefined>;
   keepMetadata: boolean;
   /** Draws the picture again, for formats that cannot be cleaned in place. */
   redraw(blob: Blob): Promise<Blob>;
@@ -65,7 +85,15 @@ export async function pack(board: Board, options: PackOptions): Promise<Blob> {
       images.push({ ...meta, id, file });
       yield { name: file, input: blob, lastModified: new Date(0) };
     }
-    yield { name: 'tabula.json', input: JSON.stringify({ format: 'tabula', version: VERSION, board, images }, null, 1) };
+    const sounds: unknown[] = [];
+    for (const id of soundsOf(board)) {
+      const found = await options.getSound(id);
+      if (!found) throw new Error('missing sound');
+      const file = `sounds/${id}.${SOUND_EXT[found.meta.type as SoundType]}`;
+      sounds.push({ ...found.meta, id, file });
+      yield { name: file, input: found.blob, lastModified: new Date(0) };
+    }
+    yield { name: 'tabula.json', input: JSON.stringify({ format: 'tabula', version: VERSION, board, images, sounds }) };
   }
   const zip = await downloadZip(entries()).blob();
   return zip.slice(0, zip.size, 'application/x-tabula');
@@ -80,7 +108,7 @@ export class OpenError extends Error {
 }
 
 /** Opens a file as a new board with its own ids, so it never writes over one already here. */
-export async function unpack(file: Blob): Promise<{ board: Board; images: StoredImage[] }> {
+export async function unpack(file: Blob): Promise<{ board: Board; images: StoredImage[]; sounds: StoredSound[] }> {
   try {
     const entries = await unzip(file);
     const json = await entries.get('tabula.json')?.();
@@ -97,16 +125,28 @@ export async function unpack(file: Blob): Promise<{ board: Board; images: Stored
       names.set(meta.id, id);
       images.push({ meta: { ...meta, id }, blob: blob.slice(0, blob.size, meta.type) });
     }
-    if ([...imagesOf(data.board)].some((id) => !names.has(id))) throw new OpenError('broken');
+    const sounds: StoredSound[] = [];
+    for (const { file: path, ...meta } of data.sounds ?? []) {
+      const blob = await entries.get(path)?.();
+      if (!blob) throw new OpenError('broken');
+      const id = newId();
+      names.set(meta.id, id);
+      sounds.push({ meta: { ...meta, id }, blob: blob.slice(0, blob.size, meta.type) });
+    }
+    if ([...imagesOf(data.board), ...soundsOf(data.board)].some((id) => !names.has(id))) throw new OpenError('broken');
     const copy = copyBoard(data.board, data.board.title);
     const { material } = copy;
     return {
       board: {
         ...copy,
         material: material.kind === 'own' ? { ...material, image: names.get(material.image)! } : material,
-        pieces: copy.pieces.map((p) => (p.type === 'photo' ? { ...p, image: names.get(p.image)! } : p)),
+        pieces: copy.pieces.map((p) => {
+          if (p.type === 'voice') return { ...p, sound: names.get(p.sound)! };
+          return 'image' in p && p.image ? { ...p, image: names.get(p.image)! } : p;
+        }),
       },
       images,
+      sounds,
     };
   } catch (e) {
     throw e instanceof OpenError ? e : new OpenError('broken');

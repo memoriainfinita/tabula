@@ -11,7 +11,7 @@ export const outlineOpen = signal(false);
 
 export function KeyList() {
   const rows: [string, Key][] = [
-    ['Tab', 'kTab'], [t('keyEnter'), 'kEnter'], [t('keyArrows'), 'kArrows'], [`Alt + ${t('keyArrows')}`, 'kAlt'], ['[  ]', 'kTurn'], ['M', 'kMenu'],
+    ['Tab', 'kTab'], [t('keyEnter'), 'kEnter'], [t('keyArrows'), 'kArrows'], [`Alt + ${t('keyArrows')}`, 'kAlt'], ['[  ]', 'kTurn'], ['M', 'kMenu'], ['D', 'kDraw'],
     [t('keyDelete'), 'kDelete'], ['Ctrl + Z / Y', 'kUndo'], ['Ctrl + A', 'kAll'], ['Ctrl + D', 'kDuplicate'], ['Esc', 'kEscape'],
   ];
   return (

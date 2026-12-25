@@ -1,7 +1,8 @@
 // Changes to a board. Each returns a new board and leaves the old one as it was: undo keeps the old ones.
-import { boundsOf, estimateHeight, PIN_Y, type Point } from './geometry.ts';
+import { boundsOf, estimateHeight, insideZone, PIN_Y, toBoard, toPiece, type Point } from './geometry.ts';
+import { follow, inkBox, shiftInk } from './ink.ts';
 import { lineColor, lookOf, THEME_LOOK, type Look } from './look.ts';
-import { MAX_SIDE, MIN_BOARD, newId, type Board, type ImageMeta, type Photo, type Piece, type Thread } from './types.ts';
+import { isStuck, MAX_SIDE, MIN_BOARD, newId, type Board, type ImageMeta, type Paper, type Photo, type Piece, type Shape, type SoundMeta, type Thread } from './types.ts';
 
 export const NOTE_COLORS = ['#f5d65b', '#f0a3ac', '#9fd0cf', '#bcd58a', '#f3efe4', '#e9b07a'] as const;
 export const ZONE_COLORS = ['#6f8f8a', '#b88f6a', '#8c7f9e', '#7f9a68', '#d8d2c2', '#4a5557'] as const;
@@ -32,6 +33,63 @@ export const makePhoto = (b: Board, at: Point, image: ImageMeta, w = 300): Piece
   ...hang(b, at, w), type: 'photo', image: image.id, ratio: image.w / image.h, frame: true, text: '', alt: '',
 });
 
+const PAPER_SIZE: Record<Paper, readonly [number, number]> = { lines: [380, 500], grid: [380, 500], torn: [380, 500], plain: [480, 360], napkin: [380, 380] };
+export const makeSheet = (paper: Paper) => (b: Board, at: Point): Piece => ({ ...hang(b, at, PAPER_SIZE[paper][0]), type: 'sheet', paper, text: '', h: PAPER_SIZE[paper][1] });
+export const makeList = (b: Board, at: Point): Piece => ({ ...hang(b, at, 300), type: 'list', title: '', text: '', done: [] });
+export const makePerson = (b: Board, at: Point): Piece => ({ ...hang(b, at, 380), type: 'person', title: '', text: '' });
+export const makeVoice = (b: Board, at: Point, sound: SoundMeta, text = ''): Piece => ({ ...hang(b, at, 300), type: 'voice', text, sound: sound.id, seconds: sound.seconds });
+/** Nothing holds these: one is ink, and the other sticks by itself. */
+export const makeStamp = (text: string, color: string) => (b: Board, at: Point): Piece => ({ ...hang(b, at, 220), r: -8, fix: 'none', type: 'stamp', text, color });
+export const makeSticker = (shape: Shape, color: string) => (b: Board, at: Point): Piece => ({ ...hang(b, at, 84), r: 4, fix: 'none', type: 'sticker', text: '', shape, color });
+
+/**
+ * Which lines of a list are done after writing in it: those before and after the change keep their mark,
+ * and so do those rewritten one for one.
+ */
+export function relist(before: string, done: readonly boolean[], after: string): boolean[] {
+  const a = before.split('\n');
+  const b = after.split('\n');
+  let start = 0;
+  while (start < a.length && start < b.length && a[start] === b[start]) start++;
+  let end = 0;
+  while (end < a.length - start && end < b.length - start && a[a.length - 1 - end] === b[b.length - 1 - end]) end++;
+  return b.map((_, i) => {
+    if (i < start || a.length === b.length) return done[i] ?? false;
+    if (i >= b.length - end) return done[i - b.length + a.length] ?? false;
+    // A line cut in two: the first half is still the one it was.
+    return i === start && start < a.length - end && (done[i] ?? false);
+  });
+}
+
+type Tall = (p: Piece) => number;
+/** Stamps and stickers on a piece: those whose middle is over it. */
+function stuckOn(p: Piece, pieces: readonly Piece[], tall: Tall): Piece[] {
+  if (isStuck(p) || p.type === 'zone') return [];
+  const h = tall(p);
+  return pieces.filter((q) => {
+    if (!isStuck(q) || q.z < p.z) return false;
+    const at = toPiece(p, toBoard(q, { x: q.w / 2, y: tall(q) / 2 }));
+    return at.x >= 0 && at.y >= 0 && at.x <= p.w && at.y <= h;
+  });
+}
+/** These pieces and the stamps and stickers on them: what happens to a paper happens to them. */
+export function withStuck(b: Board, ids: Ids, tall: Tall = estimateHeight): Set<string> {
+  const all = new Set(ids);
+  if (b.pieces.some(isStuck)) for (const p of b.pieces) if (ids.has(p.id)) for (const q of stuckOn(p, b.pieces, tall)) all.add(q.id);
+  return all;
+}
+/** What moves when these do: also what lies on the zones. */
+export function together(b: Board, ids: Ids, tall: Tall = estimateHeight): Set<string> {
+  const all = new Set(ids);
+  for (const p of b.pieces) if (ids.has(p.id)) for (const q of insideZone(p, b.pieces)) all.add(q.id);
+  return withStuck(b, all, tall);
+}
+/** Where something stuck ends up when the piece under it turns. */
+export function goAlong<T extends Piece>(stuck: T, from: Piece, to: Piece): T {
+  const r = ((((stuck.r + to.r - from.r + 180) % 360) + 360) % 360) - 180;
+  return { ...stuck, ...toBoard(to, toPiece(from, stuck)), r: Math.round(r * 10) / 10 };
+}
+
 export function clampToBoard<T extends Piece>(b: Board, p: T): T {
   const low = p.type === 'zone' ? { x: 20 - p.w, y: 20 - p.h } : { x: 20, y: 20 };
   const x = Math.min(b.w - 20, Math.max(low.x, p.x));
@@ -42,7 +100,7 @@ export function clampToBoard<T extends Piece>(b: Board, p: T): T {
 export const addPieces = (b: Board, pieces: Piece[]): Board => ({ ...b, pieces: [...b.pieces, ...pieces.map((p) => clampToBoard(b, p))] });
 
 export const updatePieces = (b: Board, ids: Ids, change: (p: Piece) => Piece): Board => ({
-  ...b, pieces: b.pieces.map((p) => (ids.has(p.id) ? clampToBoard(b, change(p)) : p)),
+  ...b, pieces: b.pieces.map((p) => (ids.has(p.id) ? clampToBoard(b, follow(p, change(p))) : p)),
 });
 
 /** Takes pieces off the board, and the threads tied to them. */
@@ -102,6 +160,11 @@ export function smallestSize(b: Board): { w: number; h: number } {
     w = Math.max(w, Math.ceil(box.x + box.w));
     h = Math.max(h, Math.ceil(box.y + box.h));
   }
+  const ink = inkBox(b.ink);
+  if (ink) {
+    w = Math.max(w, Math.ceil(ink.right));
+    h = Math.max(h, Math.ceil(ink.bottom));
+  }
   return { w: Math.min(w, MAX_SIDE), h: Math.min(h, MAX_SIDE) };
 }
 
@@ -131,6 +194,13 @@ export function takePull(b: Board, pull: Pull): Pull {
     right = Math.min(right, b.w - p.x - 20);
     bottom = Math.min(bottom, b.h - p.y - 20);
   }
+  const ink = inkBox(b.ink);
+  if (ink) {
+    left = Math.min(left, ink.left);
+    top = Math.min(top, ink.top);
+    right = Math.min(right, b.w - ink.right);
+    bottom = Math.min(bottom, b.h - ink.bottom);
+  }
   // What already hangs over the edge does not push the frame out.
   const fit = (n: number, free: number, size: number, least: number) =>
     Math.round(Math.min(MAX_SIDE - size, Math.max(-Math.max(0, Math.min(Math.floor(free), size - least)), n))) + 0;
@@ -147,6 +217,7 @@ export function stretch(b: Board, pull: Pull): Board {
   return {
     ...b, w: b.w + left + right, h: b.h + top + bottom,
     pieces: left || top ? b.pieces.map((p) => ({ ...p, x: p.x + left, y: p.y + top })) : b.pieces,
+    ...(b.ink && (left || top) && { ink: shiftInk(b.ink, left, top) }),
   };
 }
 
@@ -190,7 +261,7 @@ export function viewingOrder(b: Board, taken: (image: string) => string | undefi
 const plain = (s: string) => s.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
 
 export const wordsOf = (p: Piece): string =>
-  [p.text, p.type === 'clip' ? p.title : '', p.type === 'photo' ? p.alt : '', p.type === 'swatch' ? p.color : '', p.date ?? '', p.link ?? ''].join(' ');
+  [p.text, 'title' in p ? p.title : '', p.type === 'photo' ? p.alt : '', p.type === 'swatch' ? p.color : '', p.date ?? '', p.link ?? ''].join(' ');
 
 /** Every word of the query, in any order, ignoring accents and capitals. */
 export function matches(content: string, query: string): boolean {

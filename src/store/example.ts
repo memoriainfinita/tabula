@@ -12,7 +12,7 @@ const HUNG = 'tabula-example';
 
 const texts = (): ExampleTexts => ({
   title: t('exTitle'), zone: t('exZone'), move: t('exMove'), photo: t('exPhoto'), pin: t('exPin'), carry: t('exCarry'), rust: t('exRust'), deep: t('exDeep'),
-  headline: t('exHeadline'), clip: t('exClip'), yours: t('exYours'), join: t('exJoin'), follow: t('exFollow'),
+  headline: t('exHeadline'), clip: t('exClip'), yours: t('exYours'), tryIt: t('exTry'), things: t('exThings'), join: t('exJoin'), follow: t('exFollow'),
   alt: { faro: t('exFaro'), mapa: t('exMap'), olas: t('exWaves') },
 });
 
