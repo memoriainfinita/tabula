@@ -197,15 +197,28 @@ span.plate { display: block; margin-inline: auto; }
 .over { z-index: 3; }
 .light { z-index: 4; }
 .grips { z-index: 5; }
-.board { box-shadow: 0 30px 60px rgb(0 0 0 / .5); }
-.board::before { content: ''; position: absolute; inset: calc(var(--frame) * -1); border: var(--frame) solid; border-color: var(--sides); border-radius: 4px; box-shadow: inset 0 0 0 1px rgb(0 0 0 / .4), 0 0 0 1px rgb(0 0 0 / .35); pointer-events: none; }
+.board::before { content: ''; position: absolute; inset: calc(var(--pull-top, 0px) * -1 - var(--frame)) calc(var(--pull-right, 0px) * -1 - var(--frame)) calc(var(--pull-bottom, 0px) * -1 - var(--frame)) calc(var(--pull-left, 0px) * -1 - var(--frame)); border: var(--frame) solid; border-color: var(--sides); border-radius: 4px; box-shadow: inset 0 0 0 1px rgb(0 0 0 / .4), 0 0 0 1px rgb(0 0 0 / .35), 0 30px 60px rgb(0 0 0 / .5); pointer-events: none; }
 .material-wall .board::before { display: none; }
-.stuff { position: absolute; inset: 0; }
+/* While the frame is pulled, the stage says here how far each side has gone */
+.stuff, .edges { position: absolute; inset: calc(var(--pull-top, 0px) * -1) calc(var(--pull-right, 0px) * -1) calc(var(--pull-bottom, 0px) * -1) calc(var(--pull-left, 0px) * -1); }
+.material-wall .stuff { box-shadow: 0 30px 60px rgb(0 0 0 / .5); }
+.edges { --grab: max(var(--frame), calc(14px * var(--inv, 1))); pointer-events: none; }
+@media (pointer: coarse) { .edges { --grab: max(var(--frame), calc(26px * var(--inv, 1))); } }
+.edges i { position: absolute; pointer-events: auto; touch-action: none; }
+.edges :is(.top, .bottom) { left: 0; right: 0; height: var(--grab); cursor: ns-resize; }
+.edges :is(.left, .right) { top: 0; bottom: 0; width: var(--grab); cursor: ew-resize; }
+.edges .top { top: auto; bottom: 100%; }
+.edges .bottom { top: 100%; bottom: auto; }
+.edges .left { left: auto; right: 100%; }
+.edges .right { left: 100%; right: auto; }
+.edges :is(.top, .bottom):is(.left, .right) { width: var(--grab); height: var(--grab); cursor: nwse-resize; }
+.edges :is(.top.right, .bottom.left) { cursor: nesw-resize; }
+@media (hover: hover) { .view:not(.moving, .linking) .edges i:hover { background: color-mix(in srgb, var(--mark) 45%, transparent); } }
 .stuff::after { content: ''; position: absolute; inset: 0; box-shadow: inset 0 8px 16px rgb(0 0 0 / .4), inset 0 0 5px rgb(0 0 0 / .45); }
 .material-wall .stuff::after, .material-paper .stuff::after { box-shadow: none; }
 /* At night the board darkens more than the paper, so that what is written stays legible. Exported pictures repeat this light: src/stage/paint.ts */
 [data-theme=night] .stuff::after { background: rgb(9 12 24 / .42); }
-.light { pointer-events: none; background: radial-gradient(ellipse 75% 85% at 45% 25%, rgb(255 246 220 / .2), transparent 60%, rgb(0 0 0 / .22)); }
+.light { left: calc(var(--pull-left, 0px) * -1); top: calc(var(--pull-top, 0px) * -1); width: calc(var(--w) + var(--pull-left, 0px) + var(--pull-right, 0px)); height: calc(var(--h) + var(--pull-top, 0px) + var(--pull-bottom, 0px)); pointer-events: none; background: radial-gradient(ellipse 75% 85% at 45% 25%, rgb(255 246 220 / .2), transparent 60%, rgb(0 0 0 / .22)); }
 [data-theme=chalk] .light { background: linear-gradient(115deg, rgb(255 255 255 / .13), transparent 45%, rgb(0 0 0 / .12)); }
 [data-theme=night] .light { mix-blend-mode: multiply; background: radial-gradient(ellipse 50% 78% at var(--lamp) 6%, #fff2d6, #f2cf9f 38%, #9a94a6 74%, #7f87a6); }
 .lamp { position: absolute; z-index: 4; left: 0; top: var(--top); width: 0; height: 0; transform-origin: 0 0; outline: none; }

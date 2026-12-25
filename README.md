@@ -21,7 +21,7 @@ Free, without accounts or tracking. Nothing leaves your device.
 
 Three themes set the look of a board: **Detective**, cork and wool; **Chalkboard**, where threads and zones are drawn in chalk and magnets hold the papers; and **Night**, under a lamp you can move. From there, choose the ground (cork, slate, wall, paper, plain or a picture of yours) and its colour, a black slate included, and wool or chalk.
 
-Boards have a frame. Set their size, up to 30,000 by 30,000; they grow by themselves when a folder of photos needs it.
+Boards have a frame. Pull it from any side or corner to resize the board, or write its size, up to 30,000 by 30,000; they grow by themselves when a folder of photos needs it.
 
 The first time, a sample board shows how it all works. It can be hung again from *About*.
 
@@ -32,6 +32,7 @@ The first time, a sample board shows how it all works. It can be hung again from
 | Move a piece | Drag | One finger | Arrows |
 | Write on it | Double click | Double tap | Enter |
 | Move the board | Drag the background | One finger on the background | It follows the piece |
+| Resize the board | Drag the frame | Drag the frame | *Size* |
 | Zoom | Wheel | Two fingers | Buttons on the shelf |
 | Choose several | Shift and drag, or Shift and click | | Ctrl+A |
 

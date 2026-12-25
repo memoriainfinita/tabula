@@ -74,7 +74,7 @@ Material, no de diagrama:
 ### Bordes
 
 - El tablero tiene marco y tamaño
-- Se puede agrandar, hasta 30000 × 30000. Crece solo al colgar una carpeta de fotos
+- Se agranda o se encoge tirando del marco, por cualquier lado o esquina, o escribiendo el tamaño; hasta 30000 × 30000 y nunca por debajo de lo que hay colgado. Lo colgado no se mueve. Crece solo al colgar una carpeta de fotos
 
 ## Común a todos los usos
 

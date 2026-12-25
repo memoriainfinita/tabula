@@ -1,7 +1,7 @@
 // The board in motion: camera, hands and threads. It moves the elements itself, frame by frame,
 // and writes to the board only when the hand lets go.
 import { bend, boundsOf, curveAt, distanceToCurve, insideZone, isUpright, movePin, originOf, pictureHeight, resize, rotate, toPiece, transformOf, type Box, type Point } from '../model/geometry.ts';
-import { clampToBoard, raise, updatePieces } from '../model/ops.ts';
+import { clampToBoard, NO_PULL, raise, stretch, takePull, updatePieces, type Pull } from '../model/ops.ts';
 import type { Board, Piece, Thread } from '../model/types.ts';
 import { drawThreads } from './threads.ts';
 import { board, byId, commit, editing, linking, pickForThread, select, selectedIds, selectedPiece, selection, selectThread } from '../store/app.ts';
@@ -16,12 +16,15 @@ type Gesture =
   | { kind: 'drag'; from: Point; pieces: Piece[]; moved: boolean }
   | { kind: 'corner'; corner: 'left' | 'right'; piece: Piece; off: Point }
   | { kind: 'turn'; piece: Piece; angle: number }
-  | { kind: 'pin'; piece: Piece };
+  | { kind: 'pin'; piece: Piece }
+  | { kind: 'frame'; sides: string; from: Point };
 
 export interface StageParts {
   view: HTMLElement;
   /** The ground and the zones; the rest of the pieces; pins and labels; the light. One over another, and the threads among them. */
   board: HTMLElement;
+  /** The sides and corners of the frame, to pull from. */
+  edges: HTMLElement;
   pieces: HTMLElement;
   over: HTMLElement;
   light: HTMLElement;
@@ -51,6 +54,8 @@ export class Stage {
   private readonly tags = new Map<string, HTMLElement>();
   private readonly live = new Map<string, Piece>();
   private readonly swings = new Map<string, Swing>();
+  /** The frame as it is being pulled, before the board knows. */
+  private pull: Pull = NO_PULL;
   private readonly pointers = new Map<number, Point>();
   private readonly calm = matchMedia('(prefers-reduced-motion: reduce)');
   private ctx!: CanvasRenderingContext2D;
@@ -130,6 +135,15 @@ export class Stage {
     this.dirty = true;
   }
 
+  private setPull(pull: Pull) {
+    this.pull = pull;
+    for (const el of [this.p.board, this.p.light]) for (const side of ['left', 'top', 'right', 'bottom'] as const) {
+      if (pull[side]) el.style.setProperty(`--pull-${side}`, `${pull[side]}px`);
+      else el.style.removeProperty(`--pull-${side}`);
+    }
+    this.dirty = true;
+  }
+
   // ---- Camera
 
   private get size() {
@@ -156,10 +170,11 @@ export class Stage {
     if (b) {
       // Part of the board always stays in view.
       const { w, h } = this.size;
-      const mx = Math.min(b.w, w / this.cam.z) * 0.3;
-      const my = Math.min(b.h, h / this.cam.z) * 0.3;
-      this.cam.x = Math.min(b.w - mx, Math.max(mx - w / this.cam.z, this.cam.x));
-      this.cam.y = Math.min(b.h - my, Math.max(my - h / this.cam.z, this.cam.y));
+      const { left, top, right, bottom } = this.pull;
+      const mx = Math.min(b.w + left + right, w / this.cam.z) * 0.3;
+      const my = Math.min(b.h + top + bottom, h / this.cam.z) * 0.3;
+      this.cam.x = Math.min(b.w + right - mx, Math.max(mx - left - w / this.cam.z, this.cam.x));
+      this.cam.y = Math.min(b.h + bottom - my, Math.max(my - top - h / this.cam.z, this.cam.y));
     }
     this.dirty = true;
     this.p.view.classList.add('gliding');
@@ -270,6 +285,7 @@ export class Stage {
     if (this.pointers.size > 2) return;
     const world = this.toWorld(at);
     const handle = target.closest<HTMLElement>('[data-handle]')?.dataset.handle;
+    const sides = target.closest<HTMLElement>('[data-frame]')?.dataset.frame;
     const chosen = selectedPiece.value;
     const piece = id ? (byId.value.get(id) ?? null) : null;
     this.down = { at, piece, shift: e.shiftKey, touch: e.pointerType === 'touch', moved: false };
@@ -284,6 +300,8 @@ export class Stage {
       }
       // A handle touched but not moved counts as touching the piece: on a small one they are too close to tell.
       this.down.piece = chosen;
+    } else if (sides && e.button === 0 && !linking.value) {
+      this.gesture = { kind: 'frame', sides, from: world };
     } else if (e.button === 1 || !piece || linking.value) {
       this.gesture = e.shiftKey && e.button === 0 && !linking.value ? { kind: 'mark', from: world, before: selectedIds.value } : { kind: 'pan' };
     } else {
@@ -354,6 +372,13 @@ export class Stage {
       this.place({ ...g.piece, r: Math.round(r * 10) / 10 });
     } else if (g.kind === 'pin') {
       this.place(movePin(g.piece, Math.min(0.97, Math.max(0.03, toPiece(g.piece, world).x / g.piece.w))));
+    } else if (g.kind === 'frame') {
+      const dx = world.x - g.from.x;
+      const dy = world.y - g.from.y;
+      this.setPull(takePull(b, {
+        left: g.sides.includes('left') ? -dx : 0, right: g.sides.includes('right') ? dx : 0,
+        top: g.sides.includes('top') ? -dy : 0, bottom: g.sides.includes('bottom') ? dy : 0,
+      }));
     } else if (g.kind === 'mark') {
       const x = Math.min(g.from.x, world.x);
       const y = Math.min(g.from.y, world.y);
@@ -381,6 +406,18 @@ export class Stage {
     this.p.mark.hidden = true;
     this.p.view.classList.remove('moving');
     if (g?.kind === 'drag') for (const p of g.pieces) this.els.get(p.id)?.classList.remove('held');
+    if (g?.kind === 'frame') {
+      const { pull } = this;
+      this.setPull(NO_PULL);
+      if (b && keep) {
+        commit(stretch(b, pull));
+        // Places count from the top left corner: the eye and the threads go with it, and nothing moves on screen.
+        this.cam.x += pull.left;
+        this.cam.y += pull.top;
+        for (const s of this.swings.values()) { s.x += pull.left; s.y += pull.top; }
+      }
+      this.moved();
+    }
     const changed = [...this.live.values()];
     if (b && changed.length) {
       if (keep) {
@@ -460,16 +497,22 @@ export class Stage {
     if (!at) return;
     const { w, h } = this.size;
     const push = (v: number, size: number) => (v < 36 ? v - 36 : v > size - 36 ? Math.min(36, v - size + 36) : 0);
-    const dx = push(at.x, w);
-    const dy = push(at.y, h);
+    let dx = push(at.x, w);
+    let dy = push(at.y, h);
+    if (g.kind === 'frame' && this.down) {
+      // The frame may already be by the edge when it is taken: the board waits until the hand goes further that way.
+      if (!/left|right/.test(g.sides) || (at.x - this.down.at.x) * dx <= 0) dx = 0;
+      if (!/top|bottom/.test(g.sides) || (at.y - this.down.at.y) * dy <= 0) dy = 0;
+    }
     if (!dx && !dy) return;
     const b = board.value!;
     const from = this.toWorld({ x: 0, y: 0 });
     const to = this.toWorld({ x: w, y: h });
     // Not past the frame: there is nothing there.
     const k = (Math.min(dt, 32) * 0.012) / this.cam.z;
-    if ((dx < 0 && from.x > -MARGIN) || (dx > 0 && to.x < b.w + MARGIN)) this.cam.x += dx * k;
-    if ((dy < 0 && from.y > -MARGIN) || (dy > 0 && to.y < b.h + MARGIN)) this.cam.y += dy * k;
+    const { left, top, right, bottom } = this.pull;
+    if ((dx < 0 && from.x > -left - MARGIN) || (dx > 0 && to.x < b.w + right + MARGIN)) this.cam.x += dx * k;
+    if ((dy < 0 && from.y > -top - MARGIN) || (dy > 0 && to.y < b.h + bottom + MARGIN)) this.cam.y += dy * k;
     this.whole = false;
     this.moved();
     this.follow(at);
@@ -543,8 +586,12 @@ export class Stage {
     const { canvas, view } = this.p;
     const move = `translate(${-cam.x * cam.z}px,${-cam.y * cam.z}px) scale(${cam.z})`;
     for (const layer of [this.p.board, this.p.pieces, this.p.over, this.p.light, this.p.grips]) layer.style.transform = move;
-    this.p.grips.style.setProperty('--inv', String(1 / cam.z));
-    if (this.lamp) this.lamp.style.transform = `${move} translate(${(b.lamp ?? 0.5) * b.w}px,0) scale(${Math.max(1, Math.min(b.w / 1800, b.h / 1050))})`;
+    for (const el of [this.p.grips, this.p.edges]) el.style.setProperty('--inv', String(1 / cam.z));
+    if (this.lamp) {
+      const { left, top, right, bottom } = this.pull;
+      const wide = b.w + left + right;
+      this.lamp.style.transform = `${move} translate(${(b.lamp ?? 0.5) * wide - left}px,${-top}px) scale(${Math.max(1, Math.min(wide / 1800, (b.h + top + bottom) / 1050))})`;
+    }
     const dpr = Math.min(devicePixelRatio, 2);
     const w = Math.round(view.clientWidth * dpr);
     const h = Math.round(view.clientHeight * dpr);

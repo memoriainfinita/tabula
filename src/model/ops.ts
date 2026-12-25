@@ -111,6 +111,45 @@ export function setSize(b: Board, w: number, h: number): Board {
   return { ...b, w: fit(w, min.w), h: fit(h, min.h) };
 }
 
+/** How far each side of the frame has been pulled out, or pushed in when negative. */
+export interface Pull { left: number; top: number; right: number; bottom: number }
+export const NO_PULL: Pull = { left: 0, top: 0, right: 0, bottom: 0 };
+
+/** As much of a pull as the board can take: it goes on holding what it holds, and has a largest and a smallest size. */
+export function takePull(b: Board, pull: Pull): Pull {
+  let [left, top, right, bottom] = [b.w, b.h, b.w, b.h];
+  for (const p of b.pieces) {
+    const box = boundsOf(p);
+    left = Math.min(left, box.x);
+    top = Math.min(top, box.y);
+    right = Math.min(right, b.w - box.x - box.w);
+    bottom = Math.min(bottom, b.h - box.y - box.h);
+    if (p.type === 'zone') continue;
+    // A pin keeps its distance to the edge, as in `clampToBoard`.
+    left = Math.min(left, p.x - 20);
+    top = Math.min(top, p.y - 20);
+    right = Math.min(right, b.w - p.x - 20);
+    bottom = Math.min(bottom, b.h - p.y - 20);
+  }
+  // What already hangs over the edge does not push the frame out.
+  const fit = (n: number, free: number, size: number, least: number) =>
+    Math.round(Math.min(MAX_SIDE - size, Math.max(-Math.max(0, Math.min(Math.floor(free), size - least)), n))) + 0;
+  return {
+    left: fit(pull.left, left, b.w, MIN_BOARD.w), top: fit(pull.top, top, b.h, MIN_BOARD.h),
+    right: fit(pull.right, right, b.w, MIN_BOARD.w), bottom: fit(pull.bottom, bottom, b.h, MIN_BOARD.h),
+  };
+}
+
+/** Moves the sides of the frame. What hangs stays where it was, so from the left or the top its place is counted anew. */
+export function stretch(b: Board, pull: Pull): Board {
+  const { left, top, right, bottom } = takePull(b, pull);
+  if (!left && !top && !right && !bottom) return b;
+  return {
+    ...b, w: b.w + left + right, h: b.h + top + bottom,
+    pieces: left || top ? b.pieces.map((p) => ({ ...p, x: p.x + left, y: p.y + top })) : b.pieces,
+  };
+}
+
 /**
  * A folder of photos: rows by date below what is already there, each a little crooked, as if by hand.
  * The board grows to hold them.

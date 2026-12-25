@@ -13,9 +13,9 @@ Tablón de investigación en pantalla, como los del FBI: fotos, notas y recortes
 
 ## Status
 
-**Retomar por:** decidir con el usuario si se sube el rediseño (subir a `main` publica) y qué mejora sigue.
+**Retomar por:** decidir con el usuario qué mejora sigue.
 
-**Fase:** publicado, en `memoriainfinita/tabula` y `https://memoriainfinita.github.io/tabula/`. Lo publicado es la versión anterior al rediseño: temas, colores del fondo, tiza, imanes y tablero de ejemplo están solo en local. La carpeta sigue en `0_draft`.
+**Fase:** publicado, en `memoriainfinita/tabula` y `https://memoriainfinita.github.io/tabula/`. El rediseño (temas, colores del fondo, tiza, imanes, tablero de ejemplo) se publicó el 2026-12-25; tirar del marco va después. La carpeta sigue en `0_draft`.
 
 - `PRD.md`: objetivo, usos, aspecto, dispositivos, requisitos y tecnología decididos
 - `design.md`: diseño de uso y técnico aprobado
@@ -38,7 +38,5 @@ Tablón de investigación en pantalla, como los del FBI: fotos, notas y recortes
 
 ## TODO
 
-- [ ] Subir el rediseño, cuando el usuario lo diga
-- [ ] Propuesto, sin decidir: agrandar el tablero tirando del marco
 - [ ] Bien recibido para después: dibujo a mano y rotulador; papel rayado, ficha de persona, lista de tareas, sellos, nota de voz; más temas (pizarra blanca, estudio, viaje); más tipos de hilo
 - [ ] Probar la app en un móvil y una tableta reales

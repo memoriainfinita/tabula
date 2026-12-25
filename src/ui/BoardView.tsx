@@ -24,6 +24,8 @@ export function edit(p: Piece) {
   editing.value = p.id;
 }
 
+const EDGES = ['top', 'right', 'bottom', 'left', 'top left', 'top right', 'bottom right', 'bottom left'];
+
 const inField = (e: Event) => (e.target as Element | null)?.closest?.('input, textarea, select, dialog, [contenteditable]') != null;
 
 function onKey(e: KeyboardEvent) {
@@ -124,6 +126,7 @@ export function BoardView() {
   const b = board.value!;
   const view = useRef<HTMLDivElement>(null);
   const surface = useRef<HTMLDivElement>(null);
+  const edges = useRef<HTMLDivElement>(null);
   const over = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
   const handles = useRef<HTMLDivElement>(null);
@@ -139,7 +142,7 @@ export function BoardView() {
   if (!stage.current) stage.current = new Stage();
   useLayoutEffect(() => {
     const s = stage.current!;
-    s.start({ view: view.current!, board: surface.current!, pieces: papers.current!, over: over.current!, light: light.current!, grips: grips.current!, canvas: canvas.current!, handles: handles.current!, mark: mark.current! });
+    s.start({ view: view.current!, board: surface.current!, edges: edges.current!, pieces: papers.current!, over: over.current!, light: light.current!, grips: grips.current!, canvas: canvas.current!, handles: handles.current!, mark: mark.current! });
     s.onEdit = edit;
     s.fit();
     return () => {
@@ -203,6 +206,9 @@ export function BoardView() {
       >
         <div ref={surface} class="board" style={size}>
           <div class="stuff" style={ground} />
+          <div ref={edges} class="edges" aria-hidden="true">
+            {EDGES.map((sides) => <i key={sides} class={sides} data-frame={sides} title={t('dragFrame')} />)}
+          </div>
           <Zones />
         </div>
         <div ref={papers} class="papers" style={size}>
@@ -218,7 +224,7 @@ export function BoardView() {
         <div ref={over} class="over" aria-hidden="true">
           <Over />
         </div>
-        <div ref={light} class="light" style={size} />
+        <div ref={light} class="light" style={{ '--w': size.width, '--h': size.height }} />
         <div ref={grips} class="grips" aria-hidden="true">
           <div ref={handles} class={`handles${chosen?.fix === 'magnet' ? ' wide-ring' : ''}`} hidden>
             {chosen && (

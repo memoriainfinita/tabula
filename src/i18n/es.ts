@@ -138,6 +138,7 @@ export const es = {
   descriptionNote: 'Lo que leerá quien no vea la foto',
   label: 'Etiqueta',
   dragCorner: 'Cambiar tamaño',
+  dragFrame: 'Tira para cambiar el tamaño del tablero',
   dragTurn: 'Girar',
   dragPin: 'Mover la sujeción',
 

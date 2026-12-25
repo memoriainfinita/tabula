@@ -165,3 +165,62 @@ test('a release the browser never tells of still lets go of the piece', async ({
   expect(Math.abs((await center(n)).x - there.x)).toBeLessThan(2);
   await page.mouse.up();
 });
+
+/** Pulls from the middle of a side or a corner of the frame. */
+const pull = async (page: Page, sides: string, dx: number, dy: number) => {
+  const at = await center(page.locator(`[data-frame="${sides}"]`));
+  // The lamp and the buttons are not over this point
+  const x = sides === 'top' || sides === 'bottom' ? at.x + 200 : at.x;
+  await page.mouse.move(x, at.y);
+  await page.mouse.down();
+  await page.mouse.move(x + dx, at.y + dy, { steps: 6 });
+  const during = await page.locator('.stuff').boundingBox();
+  await page.mouse.up();
+  return during!;
+};
+
+test('the frame is pulled from any side, and the papers stay where they are', async ({ page }) => {
+  await newBoard(page);
+  const n = await note(page, 'quieta', 700, 350);
+  await theme(page, 'Noche');
+  const still = await center(n);
+  const box = async () => (await page.locator('.stuff').boundingBox())!;
+  const first = await box();
+  for (const [sides, dx, dy] of [['right', 50, 0], ['left', -50, 0], ['bottom', 0, -90], ['top', 0, 60], ['bottom right', -120, -40]] as const) {
+    const before = await box();
+    const during = await pull(page, sides, dx, dy);
+    const after = await box();
+    for (const k of ['x', 'y', 'width', 'height'] as const) expect(Math.abs(after[k] - during[k]), `${sides} ${k}`).toBeLessThan(1.5);
+    expect(Math.abs(after.width - before.width - (sides.includes('left') ? -dx : dx)), sides).toBeLessThan(2);
+    expect(Math.abs(after.height - before.height - (sides.includes('top') ? -dy : dy)), sides).toBeLessThan(2);
+    const at = await center(n);
+    expect(Math.hypot(at.x - still.x, at.y - still.y), sides).toBeLessThan(1.5);
+  }
+  for (let i = 0; i < 5; i++) await page.keyboard.press('Control+z');
+  expect(await saved(page)).toMatchObject({ w: 1800, h: 1050 });
+  await page.getByRole('button', { name: 'Ver todo el tablero' }).click();
+  expect(Math.abs((await box()).width - first.width)).toBeLessThan(1);
+});
+
+test('held by the edge of the window, the frame goes on growing', async ({ page }) => {
+  await newBoard(page);
+  const at = await center(page.locator('[data-frame="right"]'));
+  await page.mouse.move(at.x, at.y);
+  await page.mouse.down();
+  await page.mouse.move(page.viewportSize()!.width - 3, at.y, { steps: 6 });
+  await page.waitForTimeout(1200);
+  await page.mouse.up();
+  const { w, h } = await saved(page);
+  expect(w).toBeGreaterThan(2300);
+  expect(h).toBe(1050);
+});
+
+test('the frame does not go past what hangs', async ({ page }) => {
+  await newBoard(page);
+  const n = await note(page, 'tope', 900, 350);
+  await pull(page, 'right', -900, 0);
+  const edge = (await page.locator('.stuff').boundingBox())!;
+  const paper = (await n.boundingBox())!;
+  expect(edge.x + edge.width).toBeGreaterThan(paper.x + paper.width - 3);
+  expect(edge.x + edge.width).toBeLessThan(paper.x + paper.width + 12);
+});

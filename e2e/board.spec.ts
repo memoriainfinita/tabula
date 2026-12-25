@@ -240,6 +240,8 @@ test('everything can be done with the keyboard', async ({ page }) => {
   await page.keyboard.press('Shift+ArrowRight');
   expect((await saved(page)).pieces[0].x).toBeCloseTo(x + 60, 5);
   await page.keyboard.press('m');
+  // The focus goes there on the next frame: pressed sooner, the key would land on another button
+  await expect(page.locator('.tools :focus')).toHaveCount(1);
   await page.locator('.tools').getByRole('button', { name: 'Hilo' }).press('Enter');
   await two.focus();
   await page.keyboard.press('Enter');

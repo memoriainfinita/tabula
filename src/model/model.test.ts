@@ -5,7 +5,7 @@ import { pack, unpack, type OpenError, type StoredImage } from './file.ts';
 import { boundsOf, distanceToCurve, insideZone, movePin, resize, toBoard, toPiece, type Point } from './geometry.ts';
 import { chalkOn, dress, lineColor, lookOf, readLook, THEME_LOOK } from './look.ts';
 import { readExif, stripMetadata } from './metadata.ts';
-import { addPieces, copyBoard, duplicate, emptyBoard, layOut, lower, makeNote, makePhoto, makeZone, matches, raise, removePieces, setSize, tie, viewingOrder } from './ops.ts';
+import { addPieces, copyBoard, duplicate, emptyBoard, layOut, lower, makeNote, makePhoto, makeZone, matches, raise, removePieces, setSize, stretch, tie, updatePieces, viewingOrder } from './ops.ts';
 import * as v from 'valibot';
 import { boardSchema, safeLink, type Board, type ImageMeta, type Photo, type Piece, type Zone } from './types.ts';
 import { unzip } from './unzip.ts';
@@ -83,6 +83,29 @@ describe('board', () => {
   it('does not shrink below what it holds', () => {
     expect(setSize(full, 100, 100).w).toBe(Math.ceil(boundsOf(n3).x + boundsOf(n3).w));
     expect(setSize(full, NaN, 5000).h).toBe(5000);
+  });
+  // All of it well inside the frame
+  const inner = updatePieces(full, new Set(full.pieces.map((p) => p.id)), (p) => ({ ...p, x: p.x + 200, y: p.y + 100 }));
+  it('grows by any side, and what hangs stays where it was', () => {
+    const pull = { left: 300, top: 0, right: 0, bottom: 200 };
+    const c = stretch(inner, pull);
+    expect([c.w, c.h]).toEqual([inner.w + 300, inner.h + 200]);
+    expect(c.pieces.map((p) => [p.x, p.y])).toEqual(inner.pieces.map((p) => [p.x + 300, p.y]));
+    expect(stretch(c, { left: -300, top: 0, right: 0, bottom: -200 })).toEqual(inner);
+    expect(stretch(inner, { left: 0, top: 0, right: 1e6, bottom: 0 }).w).toBe(30000);
+  });
+  it('is pushed in only as far as what hangs, from any side', () => {
+    const all = { left: -1e6, top: -1e6, right: 0, bottom: 0 };
+    const c = stretch(inner, all);
+    for (const p of c.pieces) {
+      expect(boundsOf(p).x).toBeGreaterThanOrEqual(0);
+      expect(p.y).toBeGreaterThanOrEqual(20);
+    }
+    const e = stretch(b, { left: 0, top: 0, right: -1e6, bottom: -1e6 });
+    expect([e.w, e.h]).toEqual([800, 500]);
+    // Something already over the edge neither pushes the frame out nor lets it in
+    const over = { ...inner, pieces: [{ ...inner.pieces[0], x: 5 }] };
+    expect(stretch(over, all).w).toBe(over.w);
   });
   it('lays out a folder by date, inside a board that grew', () => {
     const shots = Array.from({ length: 80 }, (_, i) => image(`i${i}`, `2026-05-${String(28 - (i % 28)).padStart(2, '0')}T10:00:00`));

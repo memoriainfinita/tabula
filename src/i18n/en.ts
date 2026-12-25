@@ -132,6 +132,7 @@ export const en: Messages = {
   descriptionNote: 'What someone who cannot see the photo will read',
   label: 'Label',
   dragCorner: 'Resize',
+  dragFrame: 'Pull to resize the board',
   dragTurn: 'Turn',
   dragPin: 'Move what holds it',
 
