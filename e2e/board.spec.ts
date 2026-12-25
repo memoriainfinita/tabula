@@ -253,6 +253,28 @@ test('everything can be done with the keyboard', async ({ page }) => {
   expect((await saved(page)).pieces).toHaveLength(1);
 });
 
+test('what is being written is kept if the page goes away, and undoes at once', async ({ page }) => {
+  await newBoard(page);
+  await press(page, 'Nota');
+  await page.keyboard.type('a medias');
+  // Longer than changes in quick succession take to become separate steps
+  await page.waitForTimeout(1500);
+  await page.keyboard.type(' y sigue');
+  expect((await saved(page)).pieces[0].text).toBe('a medias y sigue');
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('Control+z');
+  expect((await saved(page)).pieces[0].text).toBe('');
+  await page.keyboard.press('Control+Shift+z');
+  expect((await saved(page)).pieces[0].text).toBe('a medias y sigue');
+
+  // Written again: a step of its own
+  await page.keyboard.press('Enter');
+  await page.keyboard.type('!');
+  await page.waitForTimeout(800);
+  await page.reload();
+  await expect(page.locator('.piece')).toHaveText('a medias y sigue!');
+});
+
 test('text pasted from elsewhere becomes a note', async ({ page }) => {
   await newBoard(page);
   await page.evaluate(() => {

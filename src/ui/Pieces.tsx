@@ -32,12 +32,9 @@ function describe(p: Piece): string | undefined {
   return parts.length ? parts.join('. ') : undefined;
 }
 
-/** The box being written in. It takes the text when it goes away, however that happens. */
-function EditBox({ value, label, first, line, onDone }: { value: string; label: string; first: boolean; line: boolean; onDone: (text: string) => void }) {
+/** The box being written in. The text goes to the board as it is typed, so closing the page loses nothing. */
+function EditBox({ value, label, first, line, onWrite }: { value: string; label: string; first: boolean; line: boolean; onWrite: (text: string) => void }) {
   const ref = useRef<HTMLDivElement>(null);
-  const latest = useRef(value);
-  const done = useRef(onDone);
-  done.current = onDone;
   useLayoutEffect(() => {
     const el = ref.current!;
     el.textContent = value;
@@ -46,12 +43,11 @@ function EditBox({ value, label, first, line, onDone }: { value: string; label: 
       getSelection()?.selectAllChildren(el);
       if (value) getSelection()?.collapseToEnd();
     }
-    return () => done.current(latest.current);
   }, []);
   const read = () => {
     // A box left empty may keep a line break of its own.
     const text = ref.current!.innerText.replace(/\r/g, '').replace(/\n$/, '');
-    latest.current = line ? text.replace(/\s*\n\s*/g, ' ') : text;
+    onWrite(line ? text.replace(/\s*\n\s*/g, ' ') : text);
   };
   return (
     <div
@@ -86,7 +82,7 @@ function Words({ piece, field, label, on, first = true, line = false }: { piece:
       label={label}
       first={first}
       line={line}
-      onDone={(text) => {
+      onWrite={(text) => {
         const b = board.value;
         const limit = field === 'title' || line || piece.type === 'photo' ? 1000 : 20000;
         if (b && text !== value) commit(updatePieces(b, new Set([piece.id]), (p) => ({ ...p, [field]: text.slice(0, limit) })), `write-${piece.id}`);

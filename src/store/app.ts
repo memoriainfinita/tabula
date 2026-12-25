@@ -47,17 +47,20 @@ export const selectedThread = computed(() => {
 let lastKey = '';
 let lastAt = 0;
 
-/** Every change to the board goes through here. Changes with the same key in quick succession undo together. */
+/** Every change to the board goes through here. Changes with the same key undo together: in quick succession, or while the same piece is being written. */
 export function commit(next: Board, key = '') {
   const now = board.value;
   if (!now || next === now) return;
-  const together = key !== '' && key === lastKey && Date.now() - lastAt < 1200;
+  const together = key !== '' && key === lastKey && (editing.value !== null || Date.now() - lastAt < 1200);
   if (!together) past.value = [...past.value.slice(-199), now];
   lastKey = key;
   lastAt = Date.now();
   future.value = [];
   board.value = next;
 }
+
+// Writing again on the same piece is a step of its own.
+effect(() => { if (editing.value !== null) lastKey = ''; });
 
 function step(from: typeof past, to: typeof future, message: string) {
   const now = board.value;
