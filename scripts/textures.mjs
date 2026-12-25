@@ -1,4 +1,4 @@
-// Draws the textures of the boards and saves them in src/assets/materials. Run once: `node scripts/textures.mjs`.
+// Draws the textures of the boards, and the dust of the chalk, into src/assets/materials. Run once: `node scripts/textures.mjs`.
 import { writeFileSync } from 'node:fs';
 import { firefox } from '@playwright/test';
 
@@ -60,6 +60,21 @@ const draw = () => {
         });
       }
     }, 5),
+    slate: tile((x, wrap) => {
+      x.fillStyle = '#2d473e'; x.fillRect(0, 0, S, S);
+      // What the duster left behind
+      for (let i = 0; i < 230; i++) {
+        const r = rand(70, 220), a = rand(-0.5, 0.3), v = rand(0.006, 0.026);
+        wrap(rand(S), rand(S), r, (c) => { c.rotate(a); oval(c, r, 0.16, `rgb(235 240 228 / ${v})`); });
+      }
+    }, 5),
+    dust: (() => {
+      const c = document.createElement('canvas');
+      c.width = c.height = 160;
+      const x = c.getContext('2d');
+      for (let i = 0; i < 9000; i++) { x.globalAlpha = rand(0.25, 0.9); x.fillRect(rand(160), rand(160), rand(1, 3.4), rand(0.8, 2)); }
+      return c.toDataURL('image/png');
+    })(),
   };
 };
 
@@ -67,7 +82,7 @@ const browser = await firefox.launch();
 const page = await browser.newPage();
 for (const [name, url] of Object.entries(await page.evaluate(draw))) {
   const data = Buffer.from(url.split(',')[1], 'base64');
-  writeFileSync(new URL(`../src/assets/materials/${name}.jpg`, import.meta.url), data);
+  writeFileSync(new URL(`../src/assets/materials/${name}.${url.startsWith('data:image/png') ? 'png' : 'jpg'}`, import.meta.url), data);
   console.log(name, data.length);
 }
 await browser.close();

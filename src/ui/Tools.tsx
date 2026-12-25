@@ -2,11 +2,12 @@
 import { useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { t } from '../i18n/index.ts';
 import { movePin } from '../model/geometry.ts';
-import { lower, NOTE_COLORS, raise, THREAD_COLORS, updatePieces, updateThread, ZONE_COLORS } from '../model/ops.ts';
+import { lineColors, lookOf } from '../model/look.ts';
+import { lower, NOTE_COLORS, raise, updatePieces, updateThread, ZONE_COLORS } from '../model/ops.ts';
 import { safeLink, type Piece } from '../model/types.ts';
 import { board, byId, commit, duplicateSelected, editing, linking, removeSelected, selectedIds, selectedThread, selection } from '../store/app.ts';
 import { cropping, stage, viewing } from './actions.ts';
-import { Menu, Palette } from './common.tsx';
+import { Choice, Menu, Palette } from './common.tsx';
 
 /** Changes every selected piece. `key` groups what should undo together. */
 export function change(fn: (p: Piece) => Piece, key = '') {
@@ -16,17 +17,6 @@ export function change(fn: (p: Piece) => Piece, key = '') {
 export const turn = (by: number) => change((p) => (p.type === 'zone' ? p : { ...p, r: Math.round((((p.r + by + 540) % 360) - 180) * 10) / 10 }), 'turn');
 
 const recolor = (color: string) => change((p) => ('color' in p ? { ...p, color } : p), 'color');
-
-function Choice<T extends string>({ label, value, options, onPick }: { label: string; value: T; options: readonly (readonly [T, string])[]; onPick: (v: T) => void }) {
-  return (
-    <fieldset class="choice">
-      <legend>{label}</legend>
-      <div>
-        {options.map(([id, name]) => <button type="button" key={id} aria-pressed={value === id} onClick={() => onPick(id)}>{name}</button>)}
-      </div>
-    </fieldset>
-  );
-}
 
 function LinkField({ piece }: { piece: Piece }) {
   const [text, setText] = useState(piece.link ?? '');
@@ -50,6 +40,7 @@ function More({ pieces, close }: { pieces: Piece[]; close: () => void }) {
   const one = pieces.length === 1 ? pieces[0] : null;
   const hung = pieces.filter((p) => p.type !== 'zone');
   const photos = pieces.filter((p) => p.type === 'photo');
+  const notes = pieces.filter((p) => p.type === 'note');
   const and = (fn: () => void) => () => { fn(); close(); };
   const order = (fn: typeof raise) => and(() => { const b = board.value; if (b) commit(fn(b, selectedIds.value)); });
   return (
@@ -59,6 +50,12 @@ function More({ pieces, close }: { pieces: Piece[]; close: () => void }) {
         <label class="row check">
           <input type="checkbox" checked={photos.every((p) => p.frame)} onChange={(e) => { const frame = e.currentTarget.checked; change((p) => (p.type === 'photo' ? { ...p, frame } : p)); }} />
           {t('whiteBorder')}
+        </label>
+      )}
+      {notes.length > 0 && (
+        <label class="row check">
+          <input type="checkbox" checked={notes.every((p) => p.big)} onChange={(e) => { const big = e.currentTarget.checked; change((p) => (p.type === 'note' ? { ...p, big } : p)); }} />
+          {t('bigText')}
         </label>
       )}
       {one?.type === 'photo' && (
@@ -79,7 +76,7 @@ function More({ pieces, close }: { pieces: Piece[]; close: () => void }) {
       )}
       {hung.length > 0 && (
         <>
-          <Choice label={t('fixedWith')} value={hung[0].fix} options={[['pin', t('pin')], ['tape', t('tape')], ['none', t('nothing')]]} onPick={(fix) => change((p) => (p.type === 'zone' ? p : { ...p, fix }))} />
+          <Choice label={t('fixedWith')} value={hung[0].fix} options={[['pin', t('pin')], ['magnet', t('magnet')], ['tape', t('tape')], ['none', t('nothing')]]} onPick={(fix) => change((p) => (p.type === 'zone' ? p : { ...p, fix }))} />
           <Choice
             label={t('pinPlace')}
             value={hung[0].at < 0.35 ? 'l' : hung[0].at > 0.65 ? 'r' : 'm'}
@@ -94,6 +91,9 @@ function More({ pieces, close }: { pieces: Piece[]; close: () => void }) {
     </>
   );
 }
+
+/** What joins the pieces of this board: its name on the buttons. */
+export const lineName = () => t(board.value?.line === 'chalk' ? 'chalk' : 'thread');
 
 export function Tools() {
   const ref = useRef<HTMLDivElement>(null);
@@ -114,7 +114,7 @@ export function Tools() {
       ref={ref}
       class="tools"
       role="region"
-      aria-label={thread ? t('thread') : t('pieces', { n: pieces.length })}
+      aria-label={thread ? lineName() : t('pieces', { n: pieces.length })}
       onKeyDown={(e) => {
         if (e.key !== 'Escape') return;
         e.stopPropagation();
@@ -124,22 +124,20 @@ export function Tools() {
     >
       {thread && (
         <>
-          <Palette colors={THREAD_COLORS} value={thread.color} onPick={(color) => commit(updateThread(board.value!, thread.id, { color }), 'color')} />
+          <Palette colors={lineColors(lookOf(board.value!))} value={thread.color} onPick={(color) => commit(updateThread(board.value!, thread.id, { color }), 'color')} />
           <input class="label" value={thread.label} placeholder={t('label')} aria-label={t('label')} maxLength={1000} onInput={(e) => commit(updateThread(board.value!, thread.id, { label: e.currentTarget.value }), `label-${thread.id}`)} />
         </>
       )}
       {pieces.length > 1 && <span class="count">{t('pieces', { n: pieces.length })}</span>}
-      {colored.length > 0 && <Palette colors={colored[0].type === 'zone' ? ZONE_COLORS : NOTE_COLORS} value={colored[0].color} onPick={recolor} />}
-      {pieces.some((p) => p.type !== 'zone') && (
-        <>
-          <button type="button" aria-label={t('turnLeft')} title={t('turnLeft')} onClick={() => turn(-3)}>↺</button>
-          <button type="button" aria-label={t('turnRight')} title={t('turnRight')} onClick={() => turn(3)}>↻</button>
-        </>
+      {colored.length > 0 && (
+        <Menu up class="dot" name={t('color')} label={<i style={{ background: colored[0].color }} />}>
+          {() => <Palette colors={colored[0].type === 'zone' ? ZONE_COLORS : NOTE_COLORS} value={colored[0].color} onPick={recolor} />}
+        </Menu>
       )}
       {one && !(one.type === 'photo' && !one.frame) && <button type="button" onClick={() => stage.current?.onEdit(one)}>{t('edit')}</button>}
       {one?.type === 'photo' && <button type="button" onClick={() => { viewing.value = one.id; }}>{t('see')}</button>}
-      {one && <button type="button" onClick={() => { linking.value = { from: one.id }; }}>{t('thread')}</button>}
-      {pieces.length > 0 && <Menu label={t('more')}>{(close) => <More pieces={pieces} close={close} />}</Menu>}
+      {one && <button type="button" onClick={() => { linking.value = { from: one.id }; }}>{lineName()}</button>}
+      {pieces.length > 0 && <Menu up label={t('more')}>{(close) => <More pieces={pieces} close={close} />}</Menu>}
       <button type="button" onClick={removeSelected}>{t('remove')}</button>
     </div>
   );

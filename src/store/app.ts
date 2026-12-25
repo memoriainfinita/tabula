@@ -3,6 +3,7 @@ import { computed, effect, signal } from '@preact/signals';
 import { t } from '../i18n/index.ts';
 import { imagesOf } from '../model/file.ts';
 import { copyBoard, cutThread, duplicate, emptyBoard, removePieces, tie } from '../model/ops.ts';
+import { dress, lookOf, readLook, type Look } from '../model/look.ts';
 import type { Board, Piece } from '../model/types.ts';
 import { db, isFull, type BoardRecord, type MaterialRecord } from './db.ts';
 import { forgetAll, show } from './images.ts';
@@ -224,7 +225,31 @@ async function add(b: Board): Promise<string> {
   await loadBoards();
   return b.id;
 }
-export const createBoard = () => add(emptyBoard(''));
+
+const LOOK = 'tabula-look';
+/** The look someone chose last: the next board starts with it. */
+export function lastLook(): Look | undefined {
+  try {
+    return readLook(localStorage.getItem(LOOK)) ?? undefined;
+  } catch {
+    return undefined;
+  }
+}
+/** Changes how the open board looks. */
+export function dressBoard(change: Partial<Look>, key = '') {
+  const b = board.value;
+  if (!b) return;
+  const next = dress(b, change);
+  commit(next, key);
+  try {
+    // A picture of one's own belongs to that board.
+    if (next.material.kind !== 'own') localStorage.setItem(LOOK, JSON.stringify(lookOf(next)));
+  } catch {
+    // Without it a new board starts as the first one did.
+  }
+}
+
+export const createBoard = () => add(emptyBoard('', lastLook()));
 export const importBoard = (b: Board) => add(b);
 
 export const titleOf = (b: Board): string => b.title.trim() || t('untitled');

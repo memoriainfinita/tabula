@@ -1,4 +1,4 @@
-import type { Photo, Piece } from './types.ts';
+import type { Line, Photo, Piece } from './types.ts';
 
 export interface Point { x: number; y: number }
 export interface Box { x: number; y: number; w: number; h: number }
@@ -70,9 +70,9 @@ export function estimateHeight(p: Piece): number {
   if (p.type === 'zone') return p.h;
   if (p.type === 'photo') return p.frame ? pictureHeight(p) + BORDER + CAPTION : pictureHeight(p);
   if (p.type === 'swatch') return p.w * 0.95 + 58;
-  const chars = Math.max(8, (p.w - 36) / 11);
+  const chars = Math.max(8, (p.w - 36) / (p.type === 'note' && p.big ? 17 : 11));
   const lines = p.text.split('\n').reduce((n, l) => n + Math.max(1, Math.ceil(l.length / chars)), 0);
-  return p.type === 'note' ? Math.max(130, 54 + lines * 33) : 90 + lines * 12;
+  return p.type === 'note' ? Math.max(130, 54 + lines * (p.big ? 44 : 33) + (p.start ? 68 : 0)) : 90 + lines * 12;
 }
 
 /** The upright box that holds the piece as it hangs. */
@@ -101,6 +101,11 @@ export function sag(a: Point, b: Point): Point {
   const d = Math.hypot(a.x - b.x, a.y - b.y);
   return { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 + 18 + d * 0.1 };
 }
+/** Nearer to upright than to level: what is written about it goes beside it, not over it. */
+export const isUpright = (a: Point, b: Point): boolean => Math.abs(a.y - b.y) > Math.abs(a.x - b.x);
+/** The bend of a line at rest: wool hangs, chalk is drawn almost straight, as a hand does. */
+export const bend = (a: Point, b: Point, line: Line): Point =>
+  line === 'wool' ? sag(a, b) : { x: (a.x + b.x) / 2 + (b.y - a.y) * 0.03, y: (a.y + b.y) / 2 + (a.x - b.x) * 0.03 };
 
 export const curveAt = (a: Point, c: Point, b: Point, t: number): Point => ({
   x: (1 - t) ** 2 * a.x + 2 * (1 - t) * t * c.x + t * t * b.x,

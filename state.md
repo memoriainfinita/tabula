@@ -13,13 +13,13 @@ Tablón de investigación en pantalla, como los del FBI: fotos, notas y recortes
 
 ## Status
 
-**Retomar por:** darle una vuelta al diseño con el usuario (2026-12-25: «me gusta, pero hay que ver qué podemos mejorar»).
+**Retomar por:** decidir con el usuario si se sube el rediseño (subir a `main` publica) y qué mejora sigue.
 
-**Fase:** publicado, en `memoriainfinita/tabula` y `https://memoriainfinita.github.io/tabula/`. App programada entera. La carpeta sigue en `0_draft`.
+**Fase:** publicado, en `memoriainfinita/tabula` y `https://memoriainfinita.github.io/tabula/`. Lo publicado es la versión anterior al rediseño: temas, colores del fondo, tiza, imanes y tablero de ejemplo están solo en local. La carpeta sigue en `0_draft`.
 
 - `PRD.md`: objetivo, usos, aspecto, dispositivos, requisitos y tecnología decididos
 - `design.md`: diseño de uso y técnico aprobado
-- `maqueta/`: aspecto y disposición aprobados el 2026-12-24. Es la referencia visual, no el código de la app
+- `maqueta/`: `temas.html` es el aspecto aprobado el 2026-12-25; `index.html`, el del 2026-12-24. Es la referencia visual, no el código de la app
 - `prueba-rendimiento/`: prueba desechable con la que se eligió cómo dibujar piezas e hilos. Resultado en `PRD.md`
 - `.archive/2025-tabula/`: el intento anterior (React y Konva), descartado. Fuera de git, solo en este disco. Varias funciones que daba por hechas no funcionaban
 - Posible antecesor: «Pizarra FBI», en `3_archived\ia tests\Pizarra app`. Tiene color, rotación y estilos de línea
@@ -34,7 +34,11 @@ Tablón de investigación en pantalla, como los del FBI: fotos, notas y recortes
 - [menús] Los paneles usan `popover` para quedar por encima de todo: dentro de la barra de la pieza, la barra superior los tapaba. Confirmed 2026-12.
 - [pruebas] Sin trazas de Playwright en la primera pasada: con ellas la batería pasaba de minuto y medio a ocho. Confirmed 2026-12.
 
+- [firefox] Con cientos de fotos, al soltar una pieza Firefox puede mandar un `pointermove` sin botones en vez del `pointerup`: `stage.ts` lo trata como soltar. Confirmed 2026-12.
+
 ## TODO
 
-- [ ] Revisar el diseño con el usuario
+- [ ] Subir el rediseño, cuando el usuario lo diga
+- [ ] Propuesto, sin decidir: agrandar el tablero tirando del marco
+- [ ] Bien recibido para después: dibujo a mano y rotulador; papel rayado, ficha de persona, lista de tareas, sellos, nota de voz; más temas (pizarra blanca, estudio, viaje); más tipos de hilo
 - [ ] Probar la app en un móvil y una tableta reales

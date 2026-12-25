@@ -2,12 +2,16 @@
 import { useSignal } from '@preact/signals';
 import { useEffect, useMemo, useRef } from 'preact/hooks';
 import { formatDate, lang, LANGS, setLang, t, type Lang } from '../i18n/index.ts';
+import { THEME_LOOK } from '../model/look.ts';
 import { matches, wordsOf } from '../model/ops.ts';
 import { paint, toBlob } from '../stage/paint.ts';
-import { boards, createBoard, duplicateBoard, loadBoards, renameBoard, saveThumb, titleOf, trashBoard } from '../store/app.ts';
+import { boards, createBoard, duplicateBoard, lastLook, loadBoards, renameBoard, saveThumb, titleOf, trashBoard } from '../store/app.ts';
 import type { BoardRecord } from '../store/db.ts';
+import { hangExample, isUntouched, translateExample } from '../store/example.ts';
 import { filesIn, openFiles } from './actions.ts';
 import { Dialog, Menu } from './common.tsx';
+import { frameVars, useGround } from './ground.ts';
+import { Pin } from './Pieces.tsx';
 import { KeyList } from './Outline.tsx';
 
 const REPO = 'https://github.com/memoriainfinita/tabula';
@@ -34,6 +38,13 @@ function copyState(r: BoardRecord): string {
   return r.exported >= r.modified ? t('copyDone') : t('copyOld', { date: formatDate(r.exported) });
 }
 
+/** The cord it hangs from, and its nail. */
+const Cord = () => (
+  <svg class="cord" viewBox="0 0 100 64" preserveAspectRatio="none" aria-hidden="true">
+    <path d="M14 64 L50 5 L86 64" vector-effect="non-scaling-stroke" />
+  </svg>
+);
+
 function Card({ r }: { r: BoardRecord }) {
   const naming = useSignal(false);
   const field = useRef<HTMLInputElement>(null);
@@ -49,7 +60,7 @@ function Card({ r }: { r: BoardRecord }) {
   };
   return (
     <li class="card">
-      <a href={`#/${r.id}`} class="hung" aria-label={name}>{url ? <img src={url} alt="" /> : <span class="blank" />}</a>
+      <a href={`#/${r.id}`} class="hung" aria-label={name}><span class="hanging"><Cord />{url ? <img src={url} alt="" /> : <span class="blank" style={{ aspectRatio: `${r.board.w} / ${r.board.h}` }} />}</span></a>
       <div class="plate">
         {naming.value
           ? <input ref={field} defaultValue={r.board.title} aria-label={t('boardTitle')} maxLength={1000} onBlur={rename} onKeyDown={(e) => { if (e.key === 'Enter') rename(); if (e.key === 'Escape') naming.value = false; }} />
@@ -64,7 +75,24 @@ function Card({ r }: { r: BoardRecord }) {
           )}
         </Menu>
       </div>
-      <small>{t('pieces', { n: r.board.pieces.length })} · {copyState(r)}</small>
+      <small>{t('pieces', { n: r.board.pieces.length })} · {isUntouched(r) ? t('example') : copyState(r)}</small>
+    </li>
+  );
+}
+
+function NewCard() {
+  const look = lastLook() ?? THEME_LOOK.detective;
+  return (
+    <li class="card new">
+      <button type="button" class="hung" onClick={() => void createBoard().then(go)}>
+        <span class="hanging">
+          <Cord />
+          <span class="fresh" style={{ ...useGround(look.material, 110), ...frameVars(look) }}>
+            <span class="call" aria-hidden="true">{t('hangYours')}<span class="fix"><Pin p={{ type: 'photo', fix: 'pin' }} /></span></span>
+          </span>
+        </span>
+        <span class="plate">{t('newBoard')}</span>
+      </button>
     </li>
   );
 }
@@ -83,7 +111,10 @@ function About({ onClose }: { onClose: () => void }) {
       <h3>{t('keyboard')}</h3>
       <KeyList />
       <p><a href={REPO} target="_blank" rel="noopener noreferrer">{t('sourceCode')}</a> · {t('version', { v: __APP_VERSION__ })}</p>
-      <button type="button" class="main" onClick={onClose}>{t('close')}</button>
+      <div class="ends">
+        <button type="button" class="main" onClick={onClose}>{t('close')}</button>
+        <button type="button" onClick={() => void hangExample().then(go)}>{t('openExample')}</button>
+      </div>
     </Dialog>
   );
 }
@@ -104,13 +135,13 @@ export function Wall() {
   const input = useRef<HTMLInputElement>(null);
   const list = boards.value;
   useEffect(() => {
-    void loadBoards();
-  }, []);
+    void translateExample().catch(() => {}).then(loadBoards);
+  }, [lang.value]);
   useEffect(() => {
     let stopped = false;
     void refreshThumbs(() => stopped);
     return () => { stopped = true; };
-  }, [list?.map((r) => `${r.id}${r.modified}`).join()]);
+  }, [list?.map((r) => `${r.id}${r.modified}${r.example ?? ''}`).join()]);
 
   const open = async (files: File[]) => {
     const id = await openFiles(files);
@@ -138,7 +169,7 @@ export function Wall() {
         <button type="button" onClick={() => { about.value = true; }}>{t('about')}</button>
       </header>
       <main>
-        {notice.value && (list?.length ?? 0) > 0 && (
+        {notice.value && list?.some((r) => !isUntouched(r)) && (
           <div class="notice">
             <p>{t('whereKeptText', { site: location.host })}{inMobileSafari() && ` ${t('iosNote')}`}</p>
             <button
@@ -154,11 +185,11 @@ export function Wall() {
             >{t('gotIt')}</button>
           </div>
         )}
-        <ul class="cards">
-          <li class="card new">
-            <button type="button" onClick={() => void createBoard().then(go)}><span aria-hidden="true">+</span>{t('newBoard')}</button>
-          </li>
+        <ul class={`cards${(list?.length ?? 0) < 2 ? ' few' : ''}`}>
+          {/* With one board it comes first; with many, a new one must not be at the end of them all. */}
+          {(list?.length ?? 0) > 1 && <NewCard />}
           {found?.map((r) => <Card key={r.id} r={r} />)}
+          {(list?.length ?? 0) < 2 && <NewCard />}
         </ul>
         {list && list.length > 0 && !found?.length && <p role="status">{t('noMatch')}</p>}
       </main>

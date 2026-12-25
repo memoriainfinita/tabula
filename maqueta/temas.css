@@ -1,0 +1,201 @@
+@font-face { font-family: Kalam; font-weight: 400; src: url(kalam-latin-400-normal.woff2) format('woff2'); }
+@font-face { font-family: Kalam; font-weight: 700; src: url(kalam-latin-700-normal.woff2) format('woff2'); }
+/* La sala, el marco, la repisa y la luz salen del tema. La interfaz se apoya en ellos en vez de taparlos. */
+:root, [data-tema=detective] {
+  --room: #2a3638; --glow: #3c4b4c; --ink: #eef1ec;
+  --panel: #1a2324; --panel-ink: #eef1ec; --field: #2f3f42; --line: #4c5f62;
+  --f1: #7c5534; --f2: #694628; --f3: #5a3b20; --f4: #724d2e; --frame: 26px;
+  --lip: linear-gradient(#93683f, #6f4a2a 7px, #5a3b20); --lip-ink: #fbeedb;
+  --thread: #c4242c; --mark: #ffd34d;
+}
+[data-tema=tiza] {
+  --room: #cdc5b1; --glow: #e6dfcd; --ink: #2b2720;
+  --panel: #f1ecdf; --panel-ink: #2b2720; --field: #ded6c3; --line: #a79d87;
+  --f1: #c99f68; --f2: #b48a55; --f3: #a17845; --f4: #bd935d; --frame: 22px;
+  --lip: linear-gradient(#e0bd8a, #c39a63 7px, #b0864f); --lip-ink: #2a1b0a;
+  --thread: #f1eee2;
+}
+[data-tema=noche] {
+  --room: #10141b; --glow: #1c222c; --ink: #dfe2ea;
+  --panel: #171c25; --panel-ink: #dfe2ea; --field: #2a313e; --line: #465063;
+  --f1: #46342a; --f2: #392a22; --f3: #2d211b; --f4: #402f26; --frame: 26px;
+  --lip: linear-gradient(#57412f, #3a2a20 7px, #2a1f19); --lip-ink: #f0e2cf;
+  --thread: #d8323a;
+}
+:root { --hand: Kalam, cursive; --press: Georgia, 'Times New Roman', serif; --type: 'Courier New', Courier, monospace; --top: 60px; --tray: 104px; --shelf: 44px; }
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+html, body { margin: 0; height: 100%; overflow: hidden; }
+body { background: #2a3638; color: #eef1ec; font: 15px/1.4 system-ui, sans-serif; }
+button { font: inherit; color: inherit; background: none; border: 0; border-radius: 6px; cursor: pointer; }
+button:hover:not(:disabled) { background-color: rgb(128 128 128 / .22); }
+button:disabled { opacity: .5; cursor: default; }
+:focus-visible { outline: 3px solid var(--mark); outline-offset: 2px; }
+
+/* La entrada */
+#wall { position: absolute; inset: 0; overflow-y: auto; padding: 0 clamp(16px, 5vw, 80px) 40px; background: radial-gradient(ellipse 80% 75% at 50% 25%, #4a5d5f, #263133); }
+#wall header { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; padding: 18px 0 0; }
+h1 { margin: 0; font: 700 40px/1.2 var(--hand); }
+nav button { min-height: 44px; padding: 0 12px; font: 17px/1 var(--hand); }
+#hung { list-style: none; margin: 0 auto; padding: 0; max-width: 1240px; min-height: calc(100% - 120px); display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 50px 70px; }
+#hung li { position: relative; flex: 0 1 var(--w); padding-top: 74px; }
+#hung li:first-child { --w: 620px; }
+#hung li:last-child { --w: 400px; }
+#hung li > button { position: relative; display: block; width: 100%; padding: 0; background: none; transform-origin: 50% -74px; transition: rotate .35s cubic-bezier(.3, 1.8, .5, 1); }
+#hung li > button:hover { rotate: -.7deg; }
+.cord { position: absolute; left: 0; bottom: 100%; width: 100%; height: 74px; overflow: visible; }
+.mini { display: block; position: relative; width: 100%; aspect-ratio: 1800 / 1050; box-shadow: 0 22px 34px rgb(0 0 0 / .5); text-align: left; }
+.mini > .scale { position: absolute; left: 0; top: 0; width: 1800px; height: 1050px; transform-origin: 0 0; pointer-events: none; }
+.mini .lines { position: absolute; left: 0; top: 0; width: 1800px; height: 1050px; }
+.plate { display: block; width: max-content; max-width: 100%; margin: 26px auto 0; padding: 4px 18px 2px; background: #f3ead2; color: #26231f; font: 700 21px/1.4 var(--hand); box-shadow: 0 2px 4px rgb(0 0 0 / .4); }
+.call { position: absolute; left: 50%; top: 50%; translate: -50% -50%; width: 900px; padding: 90px 50px 60px; background: #f5d65b; color: #26231f; font: 96px/1.25 var(--hand); text-align: center; rotate: -2deg; box-shadow: 0 14px 20px -4px rgb(0 0 0 / .45); }
+.call::before { content: ''; position: absolute; left: 50%; top: 14px; translate: -50%; width: 52px; height: 52px; border-radius: 50%; background: radial-gradient(circle at 35% 28%, #fff 0 6%, #c4242c 30%, #651217 100%); box-shadow: 9px 14px 9px -3px rgb(0 0 0 / .45); }
+
+/* La sala del tablero */
+#desk { position: absolute; inset: 0; background: radial-gradient(ellipse 70% 75% at 50% 35%, var(--glow), var(--room)); color: var(--ink); }
+#top { position: absolute; inset: 0 0 auto; height: var(--top); display: flex; align-items: center; gap: 10px; padding: 0 14px; z-index: 6; font: 18px/1 var(--hand); pointer-events: none; }
+#top > * { pointer-events: auto; }
+#top button { min-height: 44px; padding: 2px 13px 0; white-space: nowrap; }
+#top #back { display: flex; align-items: center; gap: 8px; }
+#back span:first-child { font: 28px/1 system-ui; translate: 0 -3px; }
+#title { margin: 0; min-width: 0; padding: 5px 20px 2px; background: #f3ead2; color: #26231f; font: 700 21px/1.4 var(--hand); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; rotate: -.6deg; box-shadow: 0 2px 4px rgb(0 0 0 / .35); }
+.acts { display: flex; margin-left: auto; }
+.narrow { display: none; }
+
+.panel { position: absolute; z-index: 9; padding: 12px; background: var(--panel); color: var(--panel-ink); border-radius: 8px; box-shadow: 0 10px 30px rgb(0 0 0 / .45), 0 0 0 1px var(--line); }
+.panel [aria-pressed=true] { box-shadow: inset 0 0 0 2px currentColor; }
+#look { right: 14px; top: calc(var(--top) + 2px); width: min(400px, calc(100vw - 16px)); }
+#themes { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+#themes button { padding: 7px 4px; font-size: 14px; }
+#themes i { display: block; height: 74px; margin-bottom: 7px; border: 6px solid; border-color: var(--f1) var(--f2) var(--f3) var(--f4); background-size: 130px; position: relative; overflow: hidden; }
+#themes i::before { content: ''; position: absolute; left: 14%; right: 14%; top: 14%; height: 60%; border-bottom: 3px solid var(--thread); border-radius: 0 0 50% 50% / 0 0 100% 100%; }
+#themes [data-tema=tiza] i::before { height: 40%; border-radius: 0; border-bottom-width: 4px; opacity: .85; rotate: -4deg; }
+#themes [data-tema=noche] i::after { content: ''; position: absolute; inset: 0; background: radial-gradient(ellipse 45% 80% at 50% 0%, rgb(255 214 150 / .35), rgb(8 11 20 / .68)); }
+.part { display: grid; grid-template-columns: 74px 1fr; align-items: center; margin-top: 8px; }
+.part div { display: flex; gap: 4px; }
+.part button { flex: 1; min-height: 40px; padding: 0 6px; background: var(--field); font-size: 14px; }
+
+/* El tablero */
+#view { position: absolute; inset: var(--top) 0 var(--shelf); overflow: hidden; touch-action: none; cursor: grab; user-select: none; -webkit-user-select: none; }
+#view.moving, #view.moving .piece { cursor: grabbing; }
+#view.linking .piece { cursor: crosshair; }
+.board, .pieces, .over, .light { position: absolute; left: 0; top: 0; width: 1800px; height: 1050px; transform-origin: 0 0; }
+.over { width: 0; height: 0; pointer-events: none; }
+#threads { position: absolute; left: 0; top: 0; pointer-events: none; }
+/* La tiza se traza en la pizarra: los papeles quedan delante */
+[data-hilo=tiza] .pieces { z-index: 1; }
+[data-hilo=tiza] .over { z-index: 2; }
+[data-hilo=tiza] .light { z-index: 3; }
+[data-hilo=tiza] #handles { z-index: 4; }
+.board { box-shadow: 0 30px 60px rgb(0 0 0 / .45); background-size: 420px; }
+.board::before { content: ''; position: absolute; inset: calc(var(--frame) * -1); border: var(--frame) solid; border-color: var(--f1) var(--f2) var(--f3) var(--f4); border-radius: 4px; box-shadow: inset 0 0 0 1px rgb(0 0 0 / .4), 0 0 0 1px rgb(0 0 0 / .3); pointer-events: none; }
+.board::after { content: ''; position: absolute; inset: 0; box-shadow: inset 0 8px 16px rgb(0 0 0 / .4), inset 0 0 5px rgb(0 0 0 / .45); pointer-events: none; }
+/* De noche se oscurece el fondo más que el papel, para que lo escrito se siga leyendo */
+[data-tema=noche] .board { box-shadow: inset 0 0 0 2000px rgb(9 12 24 / .42), 0 30px 60px rgb(0 0 0 / .45); }
+.light { pointer-events: none; background: radial-gradient(ellipse 75% 85% at 45% 25%, rgb(255 246 220 / .2), transparent 60%, rgb(0 0 0 / .22)); }
+[data-tema=tiza] .light { background: linear-gradient(115deg, rgb(255 255 255 / .13), transparent 45%, rgb(0 0 0 / .12)); }
+[data-tema=noche] .light { mix-blend-mode: multiply; background: radial-gradient(ellipse 900px 820px at var(--lx, 50%) 6%, #fff2d6, #f2cf9f 38%, #9a94a6 74%, #7f87a6); }
+#lamp { display: none; position: absolute; z-index: 4; left: 0; top: var(--top); width: 0; height: 0; transform-origin: 0 0; outline: none; }
+[data-tema=noche] #lamp { display: block; }
+#lamp i { position: absolute; left: -110px; top: -84px; width: 220px; height: 80px; border-radius: 110px 110px 10px 10px / 76px 76px 8px 8px; background: linear-gradient(90deg, #15211e, #39554c 32%, #22352f 60%, #0f1816); box-shadow: 0 14px 40px 8px rgb(255 214 140 / .5); cursor: ew-resize; touch-action: none; }
+#lamp i::before { content: ''; position: absolute; left: 106px; bottom: 100%; width: 8px; height: 900px; background: #080b10; }
+#lamp i::after { content: ''; position: absolute; left: 14px; right: 14px; bottom: -4px; height: 9px; border-radius: 50%; background: #fff3d2; }
+#lamp:focus-visible i { outline: 5px solid var(--mark); outline-offset: 5px; }
+
+/* Piezas */
+.piece { position: absolute; left: 0; top: 0; color: #26231f; cursor: grab; box-shadow: 0 1px 2px rgb(0 0 0 / .35), 0 9px 14px -4px rgb(0 0 0 / .42); }
+.piece:focus-visible, .piece.sel { outline: calc(3px * var(--inv, 1)) solid var(--mark); outline-offset: 3px; }
+.piece.from { outline: 5px dashed var(--mark); outline-offset: 4px; }
+.piece canvas, .piece img { display: block; width: 100%; pointer-events: none; }
+.piece p, .piece h3 { margin: 0; min-height: 1lh; overflow-wrap: anywhere; white-space: pre-wrap; }
+[contenteditable] { cursor: text; outline: none; user-select: text; -webkit-user-select: text; }
+.photo { background: #faf9f5; padding: 10px 10px 0; }
+.photo p { padding: 5px 2px 8px; font: 21px/28px var(--hand); text-align: center; }
+.photo.bare { padding: 0; }
+.photo.bare p { display: none; }
+.note { padding: 38px 20px 22px; font: 25px/35px var(--hand); min-height: 130px; background: linear-gradient(rgb(0 0 0 / .07), transparent 32px), var(--c); }
+.note.big { font-size: 35px; line-height: 44px; }
+.note button, .note .go { display: block; width: 100%; margin-top: 16px; padding: 12px 10px 8px; border-radius: 6px; background: #26231f; color: #fbeedb; font: 700 24px/32px var(--hand); text-align: center; }
+.note button:hover:not(:disabled) { background: #473f36; }
+.clip { box-shadow: none; filter: drop-shadow(0 6px 6px rgb(0 0 0 / .4)); }
+.cut { padding: 34px 22px 20px; background: #e9e5da; clip-path: polygon(0 1%, 22% 0, 48% 1.2%, 77% .2%, 100% 1%, 99.2% 30%, 100% 62%, 99% 100%, 70% 98.8%, 41% 100%, 18% 99%, .8% 100%, 0 68%, 1% 34%); }
+.cut h3 { margin-bottom: 10px; font: 700 34px/37px var(--press); }
+.cut p { font: 17px/24px var(--press); }
+.swatch { background: #fbfbf9; padding-bottom: 8px; }
+.swatch i { display: block; height: 124px; background: var(--c); }
+.swatch p { padding: 8px 10px 0; font: 600 17px/21px system-ui; }
+.swatch span { padding: 0 10px; font: 15px/20px var(--type); }
+.zone { padding: 14px 22px; font: 700 29px/38px var(--hand); background: var(--c); box-shadow: 0 1px 3px rgb(0 0 0 / .4); }
+[data-fondo=pizarra] .zone { background: rgb(255 255 255 / .05); box-shadow: none; color: #f1eee2; border: 6px solid; border-image: var(--chalk) 12 round; }
+.hint { position: absolute; left: 50%; top: 42%; translate: -50% -50%; width: 520px; pointer-events: none; }
+.hint .note { position: relative; padding: 52px 34px 30px; font-size: 36px; line-height: 48px; rotate: -1.5deg; box-shadow: 0 9px 14px -4px rgb(0 0 0 / .42); color: #26231f; }
+.hint .fix { left: 50%; top: 20px; }
+
+/* Sujeciones, centradas en su punto */
+.fix { position: absolute; left: 0; top: 0; }
+.fix i { position: absolute; }
+.pin i { width: 26px; height: 26px; margin: -13px; border-radius: 50%; background: radial-gradient(circle at 35% 28%, #fff 0 6%, var(--p) 30%, color-mix(in srgb, var(--p), #000 48%) 100%); box-shadow: 5px 9px 5px -2px rgb(0 0 0 / .45); }
+.magnet i { width: 34px; height: 34px; margin: -17px; border-radius: 50%; background: radial-gradient(circle at 42% 36%, color-mix(in srgb, var(--p), #fff 32%), var(--p) 58%); box-shadow: inset 0 0 0 2px rgb(255 255 255 / .14), inset 0 -3px 4px rgb(0 0 0 / .4), 1px 4px 4px rgb(0 0 0 / .5); }
+.tape i { width: 104px; height: 32px; margin: -18px 0 0 -52px; background: rgb(238 226 184 / .78); box-shadow: 0 1px 2px rgb(0 0 0 / .25); clip-path: polygon(0 0, 2% 20%, 0 40%, 2% 60%, 0 80%, 2% 100%, 98% 100%, 100% 80%, 98% 60%, 100% 40%, 98% 20%, 100% 0); }
+.tag { position: absolute; left: 0; top: 0; }
+.tag span { position: absolute; translate: -50% 2px; padding: 4px 13px 1px; background: #f3ead2; color: #26231f; font: 20px/28px var(--hand); white-space: nowrap; box-shadow: 0 3px 5px rgb(0 0 0 / .4); }
+/* Con tiza, lo que dice el trazo se escribe en la pizarra */
+[data-hilo=tiza][data-fondo=pizarra] .tag span { background: none; box-shadow: none; color: #f6f3e8; font-size: 25px; translate: -50% -38px; }
+[data-hilo=tiza][data-fondo=pizarra] .tag.beside span { translate: 8px -50%; }
+
+/* Tiradores: el aro abraza la chincheta y crece con ella; la zona sensible no encoge */
+#handles { position: absolute; left: 0; top: 0; transform-origin: 0 0; pointer-events: none; }
+#handles i { position: absolute; width: 44px; height: 44px; margin: -22px; display: grid; place-items: center; scale: var(--inv, 1); pointer-events: auto; touch-action: none; }
+#handles i::before { content: ''; width: 14px; height: 14px; background: var(--mark); border: 2px solid #1a2324; border-radius: 3px; }
+#handles [data-h=left] { left: 0; top: 100%; translate: calc(-12px * var(--inv)) calc(12px * var(--inv)); cursor: nesw-resize; }
+#handles [data-h=right] { left: 100%; top: 100%; translate: calc(12px * var(--inv)) calc(12px * var(--inv)); cursor: nwse-resize; }
+#handles [data-h=turn] { left: 50%; top: 100%; translate: 0 calc(24px * var(--inv)); cursor: grab; }
+#handles [data-h=turn]::before { border-radius: 50%; }
+#handles [data-h=pin] { left: var(--at); top: 14px; cursor: ew-resize; width: 36px; height: 36px; margin: -18px; }
+#handles [data-h=pin]::before { width: calc(var(--ring) / var(--inv)); height: calc(var(--ring) / var(--inv)); background: none; border: 2px solid var(--mark); border-radius: 50%; }
+
+/* La pieza elegida */
+#tools { position: absolute; z-index: 5; display: flex; align-items: center; padding: 3px; background: var(--panel); color: var(--panel-ink); border-radius: 8px; box-shadow: 0 8px 20px rgb(0 0 0 / .4), 0 0 0 1px var(--line); font: 17px/1 var(--hand); }
+#tools button { min-width: 44px; min-height: 44px; padding: 2px 11px 0; white-space: nowrap; }
+#tools .dot { display: grid; place-items: center; width: 44px; padding: 0; }
+.dot i { width: 26px; height: 26px; border-radius: 50%; background: var(--c); box-shadow: 0 0 0 1px rgb(0 0 0 / .4), 0 0 0 2px rgb(255 255 255 / .35); }
+.pop { left: 0; bottom: calc(100% + 6px); display: flex; padding: 3px; }
+.pop.low { bottom: auto; top: calc(100% + 6px); }
+
+/* La repisa: las cosas se apoyan encima y su nombre va en el canto */
+#tray { position: absolute; inset: auto 0 0; height: var(--tray); z-index: 6; display: flex; justify-content: space-between; align-items: flex-end; padding: 0 14px; color: var(--lip-ink); font: 17px/1 var(--hand); pointer-events: none; }
+#tray::before { content: ''; position: absolute; inset: auto 0 0; height: var(--shelf); background: var(--lip); box-shadow: 0 -8px 14px -6px rgb(0 0 0 / .35); }
+#tray > div { position: relative; display: flex; pointer-events: auto; }
+#tray button:hover:not(:disabled) { background: none; }
+.things button { width: 84px; height: 98px; padding: 0; display: flex; flex-direction: column; align-items: center; justify-content: flex-end; }
+.things i { display: block; transform-origin: 50% 100%; transition: translate .15s; filter: drop-shadow(0 2px 2px rgb(0 0 0 / .4)); }
+.things button:hover i { translate: 0 -6px; }
+.things span { height: 41px; padding-top: 14px; }
+.things button:hover span, .see button:hover:not(:disabled) { text-decoration: underline; text-underline-offset: 4px; }
+#threadBtn[aria-pressed=true] i { translate: 0 -14px; }
+.t-photo { width: 52px; height: 44px; border: 4px solid #faf9f5; border-bottom-width: 9px; background: linear-gradient(#8fa9b5 55%, #41545a 55%); rotate: -3deg; }
+.t-note { width: 42px; height: 42px; background: linear-gradient(#e0bb3a 6px, #f5d65b 6px); rotate: 3deg; }
+.t-clip { width: 38px; height: 46px; background: linear-gradient(#333, #333) 6px 7px / 26px 5px no-repeat, repeating-linear-gradient(transparent 0 3px, #8d887c 3px 4px) 6px 17px / 26px 22px no-repeat, #e9e5da; rotate: -2deg; }
+.t-swatch { width: 35px; height: 46px; border-bottom: 13px solid #fbfbf9; background: #b5532f; rotate: 4deg; }
+.t-zone { width: 50px; height: 38px; background: linear-gradient(#26231f, #26231f) 7px 7px / 22px 3px no-repeat, #7fa39d; }
+.t-thread { width: 36px; height: 44px; background: linear-gradient(#caa071 6px, transparent 6px 38px, #caa071 38px), repeating-linear-gradient(8deg, #c4242c 0 3px, #8f1a20 3px 4px) 4px 0 / 28px 100% no-repeat; }
+[data-hilo=tiza] .t-thread { width: 50px; height: 13px; border-radius: 3px 6px 6px 3px; background: linear-gradient(#fff, #dcd8ca); }
+.see button { min-width: 44px; height: 44px; padding: 3px 10px 0; }
+#say { position: absolute; left: 50%; bottom: calc(var(--tray) + 12px); translate: -50%; width: max-content; max-width: calc(100vw - 24px); padding: 9px 16px; background: #0f1617; color: #eef1ec; border-radius: 6px; z-index: 20; }
+#say:empty { display: none; }
+.dropping::after { content: 'Suelta las fotos'; position: absolute; inset: 12px; display: grid; place-items: center; border: 4px dashed var(--mark); border-radius: 10px; background: rgb(15 22 23 / .6); color: #fff; font: 34px/1 var(--hand); pointer-events: none; z-index: 8; }
+
+@media (max-width: 720px) {
+  :root { --tray: 146px; --shelf: 88px; }
+  .wide { display: none !important; }
+  .narrow { display: block; }
+  #top { padding: 0 6px; gap: 4px; }
+  #tray { flex-direction: column; align-items: stretch; justify-content: flex-end; padding: 0 4px; font-size: 16px; }
+  .things button { flex: 1; width: auto; min-width: 0; }
+  .see { justify-content: space-around; }
+  #tools { left: 0 !important; right: 0; top: auto !important; bottom: var(--tray); justify-content: center; border-radius: 0; }
+  .pop.low { top: auto; bottom: calc(100% + 6px); }
+  #look { right: 8px; }
+  #hung { gap: 20px; padding-top: 10px; }
+}
+@media (prefers-reduced-motion: reduce) { .things i, #hung li > button { transition: none; } }

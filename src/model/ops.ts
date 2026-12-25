@@ -1,16 +1,15 @@
 // Changes to a board. Each returns a new board and leaves the old one as it was: undo keeps the old ones.
 import { boundsOf, estimateHeight, PIN_Y, type Point } from './geometry.ts';
+import { lineColor, lookOf, THEME_LOOK, type Look } from './look.ts';
 import { MAX_SIDE, MIN_BOARD, newId, type Board, type ImageMeta, type Photo, type Piece, type Thread } from './types.ts';
 
-export const THREAD_RED = '#c4242c';
-export const THREAD_COLORS = [THREAD_RED, '#2f6690', '#e0a526', '#3f7d4e', '#f1ede2', '#26231f'] as const;
 export const NOTE_COLORS = ['#f5d65b', '#f0a3ac', '#9fd0cf', '#bcd58a', '#f3efe4', '#e9b07a'] as const;
 export const ZONE_COLORS = ['#6f8f8a', '#b88f6a', '#8c7f9e', '#7f9a68', '#d8d2c2', '#4a5557'] as const;
 
 type Ids = ReadonlySet<string>;
 
-export const emptyBoard = (title: string): Board => ({
-  id: newId(), title, w: 1800, h: 1050, material: { kind: 'cork' }, pieces: [], threads: [],
+export const emptyBoard = (title: string, look: Look = THEME_LOOK.detective): Board => ({
+  id: newId(), title, w: 1800, h: 1050, ...look, pieces: [], threads: [],
 });
 
 export const topZ = (b: Board): number => b.pieces.reduce((z, p) => Math.max(z, p.z), 0) + 1;
@@ -20,7 +19,7 @@ const jitter = (n: number) => (Math.random() - 0.5) * 2 * n;
 const tilt = () => Math.round(jitter(2.5) * 10) / 10 + 0;
 
 const hang = (b: Board, at: Point, w: number) => ({
-  id: newId(), x: at.x, y: at.y, w, r: tilt(), z: topZ(b), at: 0.5, fix: 'pin' as const,
+  id: newId(), x: at.x, y: at.y, w, r: tilt(), z: topZ(b), at: 0.5, fix: lookOf(b).fix,
 });
 
 export const makeNote = (b: Board, at: Point, text = ''): Piece => ({ ...hang(b, at, 220), type: 'note', text, color: NOTE_COLORS[0] });
@@ -64,7 +63,7 @@ export function lower(b: Board, ids: Ids): Board {
 }
 
 /** Joins two pieces. Two pieces share one thread at most. */
-export function tie(b: Board, a: string, c: string, color: string = THREAD_RED): { board: Board; id: string } | null {
+export function tie(b: Board, a: string, c: string, color = lineColor(lookOf(b))): { board: Board; id: string } | null {
   if (a === c) return null;
   const old = b.threads.find((t) => (t.a === a && t.b === c) || (t.a === c && t.b === a));
   if (old) return { board: b, id: old.id };

@@ -8,6 +8,7 @@ import { render } from 'preact';
 import { t } from './i18n/index.ts';
 import { board, closeBoard, editing, flush, hush, openBoard, say, tidy, titleOf, toast } from './store/app.ts';
 import { db } from './store/db.ts';
+import { firstExample } from './store/example.ts';
 import { BoardView } from './ui/BoardView.tsx';
 import { Wall } from './ui/Wall.tsx';
 
@@ -68,6 +69,7 @@ async function start() {
   try {
     await db();
     await tidy();
+    await firstExample();
   } catch {
     state.value = 'closed';
     return;

@@ -3,9 +3,11 @@ import { describe, expect, it, vi } from 'vitest';
 import { inkOn } from './color.ts';
 import { pack, unpack, type OpenError, type StoredImage } from './file.ts';
 import { boundsOf, distanceToCurve, insideZone, movePin, resize, toBoard, toPiece, type Point } from './geometry.ts';
+import { chalkOn, dress, lineColor, lookOf, readLook, THEME_LOOK } from './look.ts';
 import { readExif, stripMetadata } from './metadata.ts';
 import { addPieces, copyBoard, duplicate, emptyBoard, layOut, lower, makeNote, makePhoto, makeZone, matches, raise, removePieces, setSize, tie, viewingOrder } from './ops.ts';
-import { safeLink, type ImageMeta, type Photo, type Piece, type Zone } from './types.ts';
+import * as v from 'valibot';
+import { boardSchema, safeLink, type Board, type ImageMeta, type Photo, type Piece, type Zone } from './types.ts';
 import { unzip } from './unzip.ts';
 
 const image = (id: string, taken?: string): ImageMeta => ({ id, name: `${id}.jpg`, type: 'image/jpeg', w: 400, h: 300, ...(taken && { taken }) });
@@ -119,6 +121,37 @@ describe('board', () => {
   });
 });
 
+describe('look', () => {
+  const b = emptyBoard('b');
+  const [n1, n2, n3] = [100, 400, 900].map((x) => makeNote(b, { x, y: 200 }));
+  const taped: Piece = { ...n3, fix: 'tape' };
+  const full = tie(tie(addPieces(b, [n1, n2, taped]), n1.id, n2.id)!.board, n2.id, n3.id, '#2f6690')!.board;
+  it('a theme takes along what was hung and tied by default, and nothing else', () => {
+    const c = dress(full, THEME_LOOK.chalk);
+    expect(c.pieces.map((p) => p.fix)).toEqual(['magnet', 'magnet', 'tape']);
+    expect(c.threads.map((t) => t.color)).toEqual(['#f1eee2', '#2f6690']);
+    expect(makeNote(c, { x: 0, y: 0 }).fix).toBe('magnet');
+    expect(dress(c, THEME_LOOK.detective)).toEqual(full);
+  });
+  it('chalk is white on dark ground and dark on light', () => {
+    expect(chalkOn({ kind: 'slate' })).toBe('#f1eee2');
+    expect(chalkOn({ kind: 'slate', color: '#f0f0f0' })).toBe('#4a2a20');
+    const chalk = dress(full, THEME_LOOK.chalk);
+    expect(dress(chalk, { material: { kind: 'cork' } }).threads[0].color).toBe('#4a2a20');
+  });
+  it('opens a board from before there were themes', () => {
+    const { theme: _, line: __, fix: ___, ...old } = full as Board;
+    const read = v.parse(boardSchema, old);
+    expect(read).toEqual(old);
+    expect(lookOf(read)).toEqual({ ...THEME_LOOK.detective, material: old.material });
+    expect(lineColor(lookOf(read))).toBe('#c4242c');
+  });
+  it('reads the last look, and nothing that is not one', () => {
+    expect(readLook(JSON.stringify(THEME_LOOK.night))).toEqual(THEME_LOOK.night);
+    for (const bad of [null, '', '{}', '{"theme":"x"}', JSON.stringify({ ...THEME_LOOK.night, material: { kind: 'cork', color: 'red' } })]) expect(readLook(bad)).toBeNull();
+  });
+});
+
 // A small JPEG skeleton: enough structure to check what is kept.
 const bytes = (...parts: (number[] | string | Uint8Array)[]) =>
   new Uint8Array(parts.flatMap((p) => (typeof p === 'string' ? [...p].map((c) => c.charCodeAt(0)) : [...p])));
@@ -223,7 +256,7 @@ describe('.tabula file', () => {
     };
     const why = async (f: Blob) => unpack(f).then(() => 'opened', (e: OpenError) => e.reason);
     expect(await why(await swap('"title"', '"title"'))).toBe('opened');
-    expect(await why(await swap('"version": 1', '"version": 2'))).toBe('newer');
+    expect(await why(await swap('"version": 2', '"version": 3'))).toBe('newer');
     expect(await why(await swap(photo.id, 'someone-else'))).toBe('broken');
     expect(await why(await swap('images/pic.jpg', '../pic.jpg'))).toBe('broken');
     expect(await why(new Blob(['hello']))).toBe('broken');

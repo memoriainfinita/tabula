@@ -6,7 +6,8 @@ import { copyBoard } from './ops.ts';
 import { boardSchema, newId, type Board, type ImageMeta } from './types.ts';
 import { unzip } from './unzip.ts';
 
-export const VERSION = 1;
+/** 2 added themes, slate, chalk and magnets, which the first version would refuse as damaged. */
+export const VERSION = 2;
 const EXT = {
   'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp', 'image/gif': 'gif', 'image/avif': 'avif', 'image/svg+xml': 'svg', 'image/bmp': 'bmp',
 } as const;

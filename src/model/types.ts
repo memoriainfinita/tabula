@@ -3,7 +3,8 @@ import * as v from 'valibot';
 
 const num = (min: number, max: number) => v.pipe(v.number(), v.finite(), v.minValue(min), v.maxValue(max));
 const id = v.pipe(v.string(), v.regex(/^[\w-]{1,64}$/));
-const color = v.pipe(v.string(), v.regex(/^#[0-9a-f]{6}$/i));
+export const colorSchema = v.pipe(v.string(), v.regex(/^#[0-9a-f]{6}$/i));
+const color = colorSchema;
 const text = v.pipe(v.string(), v.maxLength(20000));
 const short = v.pipe(v.string(), v.maxLength(1000));
 
@@ -22,6 +23,11 @@ export function safeLink(value: string): string | null {
   }
 }
 
+export const THEMES = ['detective', 'chalk', 'night'] as const;
+/** What joins the pieces: a thread of wool, or a line of chalk drawn on the board. */
+export const LINES = ['wool', 'chalk'] as const;
+export const FIXES = ['pin', 'magnet', 'tape'] as const;
+
 const base = {
   id,
   /** Where the pin goes in, in board units. The piece hangs from it and turns around it. */
@@ -33,7 +39,7 @@ const base = {
   z: num(0, Number.MAX_SAFE_INTEGER),
   /** How far along the top edge the pin is, from 0 to 1. */
   at: num(0, 1),
-  fix: v.picklist(['pin', 'tape', 'none']),
+  fix: v.picklist([...FIXES, 'none']),
   date: v.optional(v.pipe(v.string(), v.regex(/^\d{4}-\d{2}-\d{2}$/))),
   link: v.optional(v.pipe(v.string(), v.maxLength(4000), v.check((s) => safeLink(s) !== null))),
 };
@@ -55,7 +61,16 @@ const photo = v.object({
   text: short,
   alt: short,
 });
-const note = v.object({ ...base, type: v.literal('note'), text, color });
+const note = v.object({
+  ...base,
+  type: v.literal('note'),
+  text,
+  color,
+  /** Written in large letters. */
+  big: v.optional(v.boolean()),
+  /** Carries a button that hangs a new board: the example ends with it. */
+  start: v.optional(v.boolean()),
+});
 const clip = v.object({ ...base, type: v.literal('clip'), title: short, text });
 const swatch = v.object({ ...base, type: v.literal('swatch'), text: short, color });
 const zone = v.object({ ...base, type: v.literal('zone'), text: short, color, h: num(20, MAX_SIDE) });
@@ -63,9 +78,9 @@ const zone = v.object({ ...base, type: v.literal('zone'), text: short, color, h:
 export const pieceSchema = v.variant('type', [photo, note, clip, swatch, zone]);
 export const threadSchema = v.object({ id, a: id, b: id, color, label: short });
 
-export const BUILTIN = ['cork', 'wall', 'paper', 'plain'] as const;
+export const BUILTIN = ['cork', 'slate', 'wall', 'paper', 'plain'] as const;
 const material = v.variant('kind', [
-  v.object({ kind: v.picklist(BUILTIN) }),
+  v.object({ kind: v.picklist(BUILTIN), color: v.optional(color) }),
   v.object({ kind: v.literal('own'), image: id, fit: v.picklist(['tile', 'cover']) }),
 ]);
 
@@ -76,6 +91,12 @@ export const boardSchema = v.pipe(
     w: num(MIN_BOARD.w, MAX_SIDE),
     h: num(MIN_BOARD.h, MAX_SIDE),
     material,
+    theme: v.optional(v.picklist(THEMES)),
+    line: v.optional(v.picklist(LINES)),
+    /** What holds the pieces hung from now on. */
+    fix: v.optional(v.picklist(FIXES)),
+    /** Where the lamp of the night is, from 0 to 1 across the board. */
+    lamp: v.optional(num(0, 1)),
     pieces: v.pipe(v.array(pieceSchema), v.maxLength(20000)),
     threads: v.pipe(v.array(threadSchema), v.maxLength(40000)),
   }),
@@ -89,6 +110,10 @@ export type Piece = v.InferOutput<typeof pieceSchema>;
 export type Photo = v.InferOutput<typeof photo>;
 export type Zone = v.InferOutput<typeof zone>;
 export type Thread = v.InferOutput<typeof threadSchema>;
+export type Theme = (typeof THEMES)[number];
+export type Line = (typeof LINES)[number];
+export type Fix = (typeof FIXES)[number];
+export type Builtin = (typeof BUILTIN)[number];
 export type Material = v.InferOutput<typeof material>;
 export type Crop = v.InferOutput<typeof cropSchema>;
 export type Board = v.InferOutput<typeof boardSchema>;

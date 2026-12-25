@@ -17,9 +17,13 @@ Free, without accounts or tracking. Nothing leaves your device.
 - **Notes, clippings and colour samples**, written on the piece itself
 - **Zones**, sheets of card with a title that carry whatever lies on them
 - **Thread** between any two pieces, with its colour and label. It hangs, and swings when you move what it joins
-- A date and a link on any piece; pin, tape or nothing to hold it
+- A date and a link on any piece; pin, magnet, tape or nothing to hold it
 
-Boards are made of cork, wall, paper or a plain surface, or of a picture of yours, and grow when they fill up.
+Three themes set the look of a board: **Detective**, cork and wool; **Chalkboard**, where threads and zones are drawn in chalk and magnets hold the papers; and **Night**, under a lamp you can move. From there, choose the ground (cork, slate, wall, paper, plain or a picture of yours) and its colour, a black slate included, and wool or chalk.
+
+Boards have a frame. Set their size, up to 30,000 by 30,000; they grow by themselves when a folder of photos needs it.
+
+The first time, a sample board shows how it all works. It can be hung again from *About*.
 
 ## Moving around
 
@@ -58,7 +62,7 @@ pnpm e2e          # tests in Firefox and Chrome, against the build
 
 The end-to-end tests use the Chrome installed on the system, and Firefox from `pnpm exec playwright install firefox`.
 
-TypeScript, Preact and Vite. Every piece is an element of the page, so the keyboard and screen readers act on the real thing; threads are drawn on a canvas above them.
+TypeScript, Preact and Vite. Every piece is an element of the page, so the keyboard and screen readers act on the real thing; threads are drawn on a canvas, above them if wool and below if chalk.
 
 - `src/model`: the board and its changes, geometry, and the file format
 - `src/store`: saving, undo and pictures

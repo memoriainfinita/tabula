@@ -1,6 +1,6 @@
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import AxeBuilder from '@axe-core/playwright';
-import { expect, test } from '@playwright/test';
+import { expect, test, type Page } from '@playwright/test';
 import { center, drag, newBoard, note, picture, press, saved, tool } from './helpers.ts';
 
 let errors: string[];
@@ -192,12 +192,14 @@ test('a photo is cropped, and whole again', async ({ page }) => {
 
 test('material, own material and size', async ({ page }) => {
   await newBoard(page);
-  await page.getByRole('button', { name: 'Tablero', exact: true }).click();
+  await page.getByRole('button', { name: 'Tema', exact: true }).click();
   await page.getByRole('button', { name: 'Papel' }).click();
   expect((await saved(page)).material.kind).toBe('paper');
   await page.locator('.add input').setInputFiles(await picture(page, 'madera.png', 200, 200, '#642'));
   await page.getByRole('button', { name: 'Se repite' }).click();
   expect((await saved(page)).material).toMatchObject({ kind: 'own', fit: 'tile' });
+  await page.keyboard.press('Escape');
+  await page.getByRole('button', { name: 'Tamaño', exact: true }).click();
   await page.getByLabel('Ancho').fill('2600');
   await page.getByLabel('Alto').focus();
   expect((await saved(page)).w).toBe(2600);
@@ -308,9 +310,10 @@ test('boards: name, copy, delete and back, file out and in, without the place', 
   expect(readFileSync((await out(true)).path).includes('Exif')).toBe(true);
 
   await page.getByRole('link', { name: 'Tableros' }).click();
-  await expect(page.locator('.card img')).toHaveCount(1);
+  await expect(page.locator('.card img')).toHaveCount(2);
   await expect(page.getByText('Copia al día')).toBeVisible();
-  const cards = page.locator('.card:not(.new)');
+  // Without the example, which hangs there from the start
+  const cards = page.locator('.card:not(.new)', { hasText: 'Ibáñez' });
   const options = page.getByRole('button', { name: 'Opciones de Caso: Ibáñez', exact: true });
   await options.click();
   await page.getByRole('button', { name: 'Duplicar' }).click();
@@ -353,7 +356,7 @@ test('a copy counts for what it holds, not for when it was made', async ({ page 
   await expect(page.getByText('Copia al día')).toBeVisible();
 
   // Changed while the file was being made
-  await page.locator('.card:not(.new) a.hung').click();
+  await page.locator('.card:not(.new)', { hasText: 'uno' }).locator('a.hung').click();
   await expect(page.locator('.board')).toBeVisible();
   await exportNow('dos', 'tres');
   await wall();
@@ -430,12 +433,30 @@ test('it opens without a connection', async ({ page, context }) => {
   await context.setOffline(false);
 });
 
-test('no accessibility faults', async ({ page }) => {
+const checker = (page: Page) => async (what: string) => {
+  const { violations } = await new AxeBuilder({ page }).analyze();
+  expect.soft(violations.map((v) => `${what}: ${v.id} ${v.nodes.map((n) => `${String(n.target)} ${n.any[0]?.message ?? ''}`).join(' | ')}`)).toEqual([]);
+};
+
+test('no accessibility faults in any theme', async ({ page }) => {
+  // Looking the whole page over takes Firefox some seconds each time
+  test.slow();
   await newBoard(page);
-  const check = async (what: string) => {
-    const { violations } = await new AxeBuilder({ page }).analyze();
-    expect.soft(violations.map((v) => `${what}: ${v.id} ${v.nodes.map((n) => `${String(n.target)} ${n.any[0]?.message ?? ''}`).join(' | ')}`)).toEqual([]);
-  };
+  const check = checker(page);
+  await note(page, 'pista', 400, 300);
+  for (const name of ['Detective', 'Pizarra de tiza', 'Noche']) {
+    await page.getByRole('button', { name: 'Tema', exact: true }).click();
+    await page.getByRole('button', { name, exact: true }).click();
+    await check(`theme ${name}`);
+    await page.keyboard.press('Escape');
+    await check(`board ${name}`);
+  }
+});
+
+test('no accessibility faults', async ({ page }) => {
+  test.slow();
+  await newBoard(page);
+  const check = checker(page);
   await check('empty');
   const n = await note(page, 'pista', 400, 300);
   await n.click();
@@ -443,8 +464,8 @@ test('no accessibility faults', async ({ page }) => {
   await tool(page, 'Más').click();
   await check('more');
   await page.keyboard.press('Escape');
-  await page.getByRole('button', { name: 'Tablero', exact: true }).click();
-  await check('material');
+  await page.getByRole('button', { name: 'Tamaño', exact: true }).click();
+  await check('size');
   await page.keyboard.press('Escape');
   await page.getByRole('button', { name: 'Buscar' }).click();
   await check('list');
@@ -453,7 +474,7 @@ test('no accessibility faults', async ({ page }) => {
   await check('viewer');
   await page.keyboard.press('Escape');
   await page.getByRole('link', { name: 'Tableros' }).click();
-  await expect(page.locator('.card img')).toHaveCount(1);
+  await expect(page.locator('.card img')).toHaveCount(2);
   await check('wall');
   await page.getByRole('button', { name: 'Acerca de' }).click();
   await check('about');

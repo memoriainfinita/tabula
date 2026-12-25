@@ -1,15 +1,15 @@
 import { useSignal } from '@preact/signals';
-import { useEffect, useLayoutEffect, useRef } from 'preact/hooks';
+import { useLayoutEffect, useRef } from 'preact/hooks';
 import { t } from '../i18n/index.ts';
-import type { Board, Piece } from '../model/types.ts';
-import { TEXTURES, TILE } from '../stage/materials.ts';
+import { chalkOn, groundColor, lineColor, lookOf } from '../model/look.ts';
+import type { Piece } from '../model/types.ts';
 import { Stage } from '../stage/stage.ts';
-import { announcement, board, duplicateSelected, editing, linking, pickForThread, redo, removeSelected, select, selectedIds, selectedPiece, selection, titleOf, undo } from '../store/app.ts';
-import { fullUrl, shown } from '../store/images.ts';
+import { announcement, board, commit, duplicateSelected, editing, linking, pickForThread, redo, removeSelected, select, selectedIds, selectedPiece, selection, titleOf, undo } from '../store/app.ts';
 import { cropping, filesIn, openFiles, placePhotos, placeText, stage, viewing } from './actions.ts';
 import { CropDialog } from './Crop.tsx';
+import { frameVars, useGround } from './ground.ts';
 import { Outline, outlineOpen } from './Outline.tsx';
-import { Over, Pieces } from './Pieces.tsx';
+import { Over, Pieces, Pin, Zones } from './Pieces.tsx';
 import { change, Tools, turn } from './Tools.tsx';
 import { TopBar } from './TopBar.tsx';
 import { Tray } from './Tray.tsx';
@@ -22,22 +22,6 @@ export function edit(p: Piece) {
   }
   select([p.id]);
   editing.value = p.id;
-}
-
-function useMaterial(b: Board) {
-  const m = b.material;
-  const image = m.kind === 'own' ? m.image : null;
-  const cover = m.kind === 'own' && m.fit === 'cover';
-  useEffect(() => {
-    if (image && cover) void fullUrl(image);
-  }, [image, cover]);
-  if (m.kind === 'plain') return { backgroundColor: '#3d5650' };
-  if (m.kind !== 'own') return { backgroundImage: `url("${TEXTURES[m.kind]}")`, backgroundSize: `${TILE}px` };
-  const s = shown.value.get(m.image);
-  if (!s) return { backgroundColor: '#b9bdb7' };
-  return cover
-    ? { backgroundImage: `url("${s.full ?? s.thumb}")`, backgroundSize: 'cover', backgroundPosition: 'center' }
-    : { backgroundImage: `url("${s.thumb}")`, backgroundSize: `${Math.min(600, s.meta.w)}px` };
 }
 
 const inField = (e: Event) => (e.target as Element | null)?.closest?.('input, textarea, select, dialog, [contenteditable]') != null;
@@ -100,6 +84,42 @@ function onKey(e: KeyboardEvent) {
   stage.current?.reveal(p.id);
 }
 
+/** The lamp of the night: it slides along the top of the board, and the light goes with it. */
+function Lamp() {
+  const at = board.value?.lamp ?? 0.5;
+  const from = useRef<number | null>(null);
+  const move = (lamp: number) => {
+    const b = board.value;
+    if (b) commit({ ...b, lamp: Math.min(0.94, Math.max(0.06, lamp)) }, 'lamp');
+  };
+  return (
+    <div
+      ref={(el) => { if (stage.current) stage.current.lamp = el; }}
+      class="lamp"
+      role="slider"
+      tabIndex={0}
+      aria-label={t('lamp')}
+      aria-valuemin={0}
+      aria-valuemax={100}
+      aria-valuenow={Math.round(at * 100)}
+      onPointerDown={(e) => { e.currentTarget.setPointerCapture(e.pointerId); from.current = e.clientX; }}
+      onPointerMove={(e) => {
+        if (from.current === null) return;
+        move((board.value?.lamp ?? 0.5) + (e.clientX - from.current) / stage.current!.cam.z / board.value!.w);
+        from.current = e.clientX;
+      }}
+      onLostPointerCapture={() => { from.current = null; }}
+      onKeyDown={(e) => {
+        const by = { ArrowLeft: -0.04, ArrowDown: -0.04, ArrowRight: 0.04, ArrowUp: 0.04 }[e.key];
+        if (!by) return;
+        e.preventDefault();
+        e.stopPropagation();
+        move(at + by);
+      }}
+    ><i /></div>
+  );
+}
+
 export function BoardView() {
   const b = board.value!;
   const view = useRef<HTMLDivElement>(null);
@@ -108,14 +128,18 @@ export function BoardView() {
   const canvas = useRef<HTMLCanvasElement>(null);
   const handles = useRef<HTMLDivElement>(null);
   const mark = useRef<HTMLDivElement>(null);
+  const papers = useRef<HTMLDivElement>(null);
+  const light = useRef<HTMLDivElement>(null);
+  const grips = useRef<HTMLDivElement>(null);
   const dropping = useSignal(false);
-  const look = useMaterial(b);
+  const ground = useGround(b.material);
+  const look = lookOf(b);
 
   // Before the pieces: they hand their elements to the stage as they appear.
   if (!stage.current) stage.current = new Stage();
   useLayoutEffect(() => {
     const s = stage.current!;
-    s.start({ view: view.current!, board: surface.current!, over: over.current!, canvas: canvas.current!, handles: handles.current!, mark: mark.current! });
+    s.start({ view: view.current!, board: surface.current!, pieces: papers.current!, over: over.current!, light: light.current!, grips: grips.current!, canvas: canvas.current!, handles: handles.current!, mark: mark.current! });
     s.onEdit = edit;
     s.fit();
     return () => {
@@ -160,8 +184,11 @@ export function BoardView() {
   };
 
   const chosen = selectedPiece.value;
+  const size = { width: `${b.w}px`, height: `${b.h}px` };
+  // What is said about a line of chalk on a slate is written on the slate.
+  const written = look.line === 'chalk' && b.material.kind === 'slate';
   return (
-    <div class={`desk material-${b.material.kind}`}>
+    <div class={`desk material-${b.material.kind} line-${look.line}${written ? ' written' : ''}`} data-theme={look.theme} style={{ ...frameVars(look), '--thread': lineColor(look), '--chalk': chalkOn(b.material), '--ground': groundColor(b.material), '--lamp': `${(b.lamp ?? 0.5) * 100}%` }}>
       <a class="skip" href="#tray" onClick={(e) => { e.preventDefault(); document.querySelector<HTMLElement>('#tray button')?.focus(); }}>{t('skipBoard')}</a>
       <TopBar />
       <main
@@ -174,15 +201,26 @@ export function BoardView() {
         onDrop={(e) => void drop(e)}
         onContextMenu={(e) => { if ((e.target as Element).closest('[data-piece]') && !editing.value) e.preventDefault(); }}
       >
-        <div ref={surface} class="board" style={{ width: `${b.w}px`, height: `${b.h}px` }}>
-          <div class="stuff" style={look} />
+        <div ref={surface} class="board" style={size}>
+          <div class="stuff" style={ground} />
+          <Zones />
+        </div>
+        <div ref={papers} class="papers" style={size}>
+          {b.pieces.length === 0 && (
+            <div class="invite">
+              <p>{t(matchMedia('(pointer: coarse)').matches ? 'emptyHintTouch' : 'emptyHint')}</p>
+              <span class="fix" aria-hidden="true">{look.fix === 'tape' ? <i class="tape" /> : <Pin p={{ type: 'note', fix: look.fix }} />}</span>
+            </div>
+          )}
           <Pieces />
-          <div class="light" />
         </div>
         <canvas ref={canvas} class="threads" aria-hidden="true" />
         <div ref={over} class="over" aria-hidden="true">
           <Over />
-          <div ref={handles} class="handles" hidden>
+        </div>
+        <div ref={light} class="light" style={size} />
+        <div ref={grips} class="grips" aria-hidden="true">
+          <div ref={handles} class={`handles${chosen?.fix === 'magnet' ? ' wide-ring' : ''}`} hidden>
             {chosen && (
               <>
                 <i data-handle="left" title={t('dragCorner')} />
@@ -196,6 +234,7 @@ export function BoardView() {
         </div>
         {dropping.value && <div class="drop">{t('dropHere')}</div>}
       </main>
+      {look.theme === 'night' && <section aria-label={t('lamp')}><Lamp /></section>}
       <Tools />
       {linking.value && (
         <div class="hint" role="status">

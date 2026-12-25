@@ -34,23 +34,38 @@ Se piensa mirando y moviendo cosas. Una función que no existiría en un tablón
 
 Material, no de diagrama:
 
-- Referencia visual aprobada: `maqueta/index.html`
+- Referencia visual aprobada: `maqueta/temas.html` (2026-12-25), sobre la primera, `maqueta/index.html`
 - Chinchetas, que se pueden mover dentro de la pieza para que el hilo no tape el texto
-- Cinta adhesiva como alternativa a la chincheta
+- Cinta adhesiva e imán como alternativas a la chincheta
 - Papel con sombra
 - Hilo que cuelga y se mueve al arrastrar lo que une
 - Letra manuscrita libre incluida en la app, igual en todos los equipos
 
+### Temas
+
+- Se eligen por tablero. Un tablero nuevo sale con el último aspecto usado
+- Detective: corcho, hilo de lana, chinchetas
+- Pizarra de tiza: hilos y zonas dibujados con tiza, imanes
+- Noche: corcho a oscuras bajo una lámpara que se mueve
+- Cada tema es un punto de partida: el fondo, su color, el hilo y la sujeción se cambian por separado
+- Al cambiar de tema cambian las sujeciones y los hilos que seguían el anterior; los elegidos aparte se quedan
+
+### Ejemplo
+
+- La primera vez hay un tablero que enseña lo que se puede hacer e invita a colgar el propio
+- Quien lo quita no lo vuelve a ver, salvo que lo pida en «Acerca de»
+
 ### Disposición
 
-- Arriba, lo del tablero: cambiar de tablero, buscar, material, exportar
+- Arriba, lo del tablero: cambiar de tablero, buscar, tema, tamaño, exportar
 - Abajo, una repisa con lo que se pone en él: foto, nota, recorte, color, hilo; a la derecha, deshacer y zoom
-- Junto a la pieza elegida, sus acciones: girar, hilo, quitar y, en las notas, color
+- Junto a la pieza elegida, sus acciones: color, escribir, hilo, más y quitar. Se gira con el tirador
 
 ### Material de la pizarra
 
 - Se elige por tablero
-- La app trae varios: corcho, pared, papel y liso
+- La app trae varios: corcho, pizarra, pared, papel y liso
+- El color se elige entre varios por material, pizarra negra incluida, o uno cualquiera
 - El usuario puede poner el suyo subiendo una imagen
 - Al subirla elige si se repite como textura o si cubre el tablero
 - El material propio queda disponible para sus otros tableros
@@ -59,7 +74,7 @@ Material, no de diagrama:
 ### Bordes
 
 - El tablero tiene marco y tamaño
-- Se puede agrandar cuando se llena
+- Se puede agrandar, hasta 30000 × 30000. Crece solo al colgar una carpeta de fotos
 
 ## Común a todos los usos
 
@@ -97,6 +112,7 @@ Detalle en `design.md`.
 - Medido en `prueba-rendimiento/` con 300 fotos y 150 hilos, en Firefox 155 con ventana, dos veces: mover 56-61, zoom 49, arrastrar 58-59 imágenes por segundo
 
 - Medido en la app terminada, el 2026-12-24, con 300 fotos de 1600 px y 150 hilos: mover 59-60, zoom 40-58 y arrastrar 58 en Firefox; mover 59-60, zoom 46-52 y arrastrar 59 en Chrome
+- Con los temas, el 2026-12-25, mismas fotos e hilos: mover 58-60, zoom 32-60 y arrastrar 46-58 en Firefox; mover 54-57, zoom 46-53 y arrastrar 54-57 en Chrome. El primer zoom tras abrir es el lento, igual que en la versión anterior
 
 ## Fuera
 

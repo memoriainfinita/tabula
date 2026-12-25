@@ -7,11 +7,13 @@ interface MenuProps {
   /** Name for screen readers, when the label is not enough. */
   name?: string;
   class?: string;
+  /** Opens upwards when there is room, even if there is below too. */
+  up?: boolean;
   children: (close: () => void) => ComponentChildren;
 }
 
 /** A button that opens a panel beside it. Escape and a click elsewhere close it. */
-export function Menu({ label, name, class: cls, children }: MenuProps) {
+export function Menu({ label, name, class: cls, up: upwards, children }: MenuProps) {
   const [open, setOpen] = useState(false);
   const button = useRef<HTMLButtonElement>(null);
   const panel = useRef<HTMLDivElement>(null);
@@ -27,7 +29,7 @@ export function Menu({ label, name, class: cls, children }: MenuProps) {
       const r = b.getBoundingClientRect();
       const below = innerHeight - r.bottom - 16;
       const above = r.top - 16;
-      const up = p.scrollHeight > below && above > below;
+      const up = (upwards && p.scrollHeight <= above) || (p.scrollHeight > below && above > below);
       p.style.maxHeight = `${Math.max(120, up ? above : below)}px`;
       p.style.left = `${Math.max(8, Math.min(innerWidth - p.offsetWidth - 8, r.left + r.width / 2 - p.offsetWidth / 2))}px`;
       p.style.top = up ? 'auto' : `${r.bottom + 8}px`;
@@ -74,9 +76,9 @@ export function Menu({ label, name, class: cls, children }: MenuProps) {
 }
 
 /** Colours to choose from, and any other. */
-export function Palette({ colors, value, onPick }: { colors: readonly string[]; value: string | null; onPick: (c: string) => void }) {
+export function Palette({ colors, value, label = t('color'), onPick }: { colors: readonly string[]; value: string | null; label?: string; onPick: (c: string) => void }) {
   return (
-    <span class="palette" role="group" aria-label={t('color')}>
+    <span class="palette" role="group" aria-label={label}>
       {colors.map((c) => (
         <button type="button" key={c} class="dot" aria-label={`${t('color')} ${c}`} aria-pressed={value === c} onClick={() => onPick(c)}>
           <i style={{ background: c }} />
@@ -87,6 +89,18 @@ export function Palette({ colors, value, onPick }: { colors: readonly string[]; 
         <i style={value && !colors.includes(value) ? { background: value } : {}} />
       </label>
     </span>
+  );
+}
+
+/** One of a few. */
+export function Choice<T extends string>({ label, value, options, onPick }: { label: string; value: T; options: readonly (readonly [T, string])[]; onPick: (v: T) => void }) {
+  return (
+    <fieldset class="choice">
+      <legend>{label}</legend>
+      <div>
+        {options.map(([id, name]) => <button type="button" key={id} aria-pressed={value === id} onClick={() => onPick(id)}>{name}</button>)}
+      </div>
+    </fieldset>
   );
 }
 

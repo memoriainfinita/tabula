@@ -111,7 +111,7 @@ if (extra) {
   await piece('Who lit').click({ position: { x: 18, y: 70 } }); await shot('chosen');
   await page.locator('.tools').getByRole('button', { name: 'More' }).click(); await shot('more');
   await page.keyboard.press('Escape');
-  await page.getByRole('button', { name: 'Board', exact: true }).click(); await shot('material');
+  await page.getByRole('button', { name: 'Theme', exact: true }).click(); await shot('theme');
   await page.keyboard.press('Escape');
   await page.getByRole('button', { name: 'Find' }).click(); await shot('list');
   await page.keyboard.press('Escape');
@@ -129,7 +129,7 @@ if (extra) {
   await shot('phone');
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.getByRole('link', { name: 'Boards' }).click();
-  await page.locator('.card img').waitFor(); await page.waitForTimeout(300);
+  await page.locator('.card img').first().waitFor(); await page.waitForTimeout(300);
   await shot('wall');
 } else {
   mkdirSync('docs', { recursive: true });

@@ -1,6 +1,6 @@
 // The board in motion: camera, hands and threads. It moves the elements itself, frame by frame,
 // and writes to the board only when the hand lets go.
-import { boundsOf, curveAt, distanceToCurve, insideZone, movePin, originOf, pictureHeight, resize, rotate, sag, toPiece, transformOf, type Box, type Point } from '../model/geometry.ts';
+import { bend, boundsOf, curveAt, distanceToCurve, insideZone, isUpright, movePin, originOf, pictureHeight, resize, rotate, toPiece, transformOf, type Box, type Point } from '../model/geometry.ts';
 import { clampToBoard, raise, updatePieces } from '../model/ops.ts';
 import type { Board, Piece, Thread } from '../model/types.ts';
 import { drawThreads } from './threads.ts';
@@ -20,14 +20,21 @@ type Gesture =
 
 export interface StageParts {
   view: HTMLElement;
+  /** The ground and the zones; the rest of the pieces; pins and labels; the light. One over another, and the threads among them. */
   board: HTMLElement;
+  pieces: HTMLElement;
   over: HTMLElement;
+  light: HTMLElement;
+  /** Handles and the selection area, over the light. */
+  grips: HTMLElement;
   canvas: HTMLCanvasElement;
   handles: HTMLElement;
   mark: HTMLElement;
 }
 
 const MARGIN = 40;
+/** What stands on the shelf rises this far over the view: seeing it all leaves it room. */
+const THINGS = 58;
 const MIN_ZOOM = 0.04;
 const MAX_ZOOM = 4;
 
@@ -35,6 +42,8 @@ export class Stage {
   readonly cam = { x: 0, y: 0, z: 1 };
   /** Placed beside the selected piece or thread on every frame. */
   tools: HTMLElement | null = null;
+  /** The lamp of the night. It moves with the board, but hangs outside the view. */
+  lamp: HTMLElement | null = null;
   onEdit: (p: Piece) => void = () => {};
 
   private readonly els = new Map<string, HTMLElement>();
@@ -124,7 +133,7 @@ export class Stage {
   // ---- Camera
 
   private get size() {
-    return { w: this.p.view.clientWidth, h: this.p.view.clientHeight };
+    return { w: this.p.view.clientWidth, h: Math.max(80, this.p.view.clientHeight - THINGS) };
   }
 
   toWorld(at: Point): Point {
@@ -246,7 +255,7 @@ export class Stage {
     const el = target.closest<HTMLElement>('[data-piece]');
     const id = el?.dataset.piece;
     // Text being written and links keep their own clicks.
-    if (target.closest('a') || (editing.value && target.closest('[contenteditable]'))) return;
+    if (target.closest('a, button') || (editing.value && target.closest('[contenteditable]'))) return;
     editing.value = null;
     const at = this.local(e);
     this.p.view.setPointerCapture(e.pointerId);
@@ -286,6 +295,12 @@ export class Stage {
   private onMove(e: PointerEvent) {
     const before = this.pointers.get(e.pointerId);
     if (!before) return;
+    // Under load Firefox may lose the release and send a move with no button instead: the hand has let go.
+    if (e.pointerType === 'mouse' && !e.buttons) {
+      if (this.p.view.hasPointerCapture(e.pointerId)) this.p.view.releasePointerCapture(e.pointerId);
+      this.onUp(e);
+      return;
+    }
     const at = this.local(e);
     this.pointers.set(e.pointerId, at);
     const g = this.gesture;
@@ -444,7 +459,7 @@ export class Stage {
     const at = [...this.pointers.values()][0];
     if (!at) return;
     const { w, h } = this.size;
-    const push = (v: number, size: number) => (v < 36 ? v - 36 : v > size - 36 ? v - size + 36 : 0);
+    const push = (v: number, size: number) => (v < 36 ? v - 36 : v > size - 36 ? Math.min(36, v - size + 36) : 0);
     const dx = push(at.x, w);
     const dy = push(at.y, h);
     if (!dx && !dy) return;
@@ -498,7 +513,8 @@ export class Stage {
       const p = this.now(t.a);
       const q = this.now(t.b);
       if (!p || !q) continue;
-      const rest = sag(p, q);
+      const line = b.line ?? 'wool';
+      const rest = bend(p, q, line);
       const s = this.swings.get(t.id);
       if (!s) {
         this.swings.set(t.id, { ...rest, vx: 0, vy: 0 });
@@ -508,7 +524,7 @@ export class Stage {
       const dx = rest.x - s.x;
       const dy = rest.y - s.y;
       if (Math.abs(dx) + Math.abs(dy) + Math.abs(s.vx) + Math.abs(s.vy) < 0.4) continue;
-      if (this.calm.matches || Math.abs(dx) + Math.abs(dy) > 4000) Object.assign(s, rest, { vx: 0, vy: 0 });
+      if (this.calm.matches || line === 'chalk' || Math.abs(dx) + Math.abs(dy) > 4000) Object.assign(s, rest, { vx: 0, vy: 0 });
       else {
         s.vx += (dx * 130 - s.vx * 8) * k;
         s.vy += (dy * 130 - s.vy * 8) * k;
@@ -526,8 +542,9 @@ export class Stage {
     const { cam } = this;
     const { canvas, view } = this.p;
     const move = `translate(${-cam.x * cam.z}px,${-cam.y * cam.z}px) scale(${cam.z})`;
-    this.p.board.style.transform = this.p.over.style.transform = move;
-    this.p.over.style.setProperty('--inv', String(1 / cam.z));
+    for (const layer of [this.p.board, this.p.pieces, this.p.over, this.p.light, this.p.grips]) layer.style.transform = move;
+    this.p.grips.style.setProperty('--inv', String(1 / cam.z));
+    if (this.lamp) this.lamp.style.transform = `${move} translate(${(b.lamp ?? 0.5) * b.w}px,0) scale(${Math.max(1, Math.min(b.w / 1800, b.h / 1050))})`;
     const dpr = Math.min(devicePixelRatio, 2);
     const w = Math.round(view.clientWidth * dpr);
     const h = Math.round(view.clientHeight * dpr);
@@ -549,6 +566,7 @@ export class Stage {
       if (tag) {
         const m = curveAt(from, c, to, 0.5);
         tag.style.transform = `translate(${m.x}px,${m.y}px)`;
+        tag.classList.toggle('beside', isUpright(from, to));
       }
       // Out of view, shadow and all: nothing to draw.
       const edge = 30;
@@ -556,7 +574,7 @@ export class Stage {
       if (Math.max(from.y, c.y, to.y) < cam.y - edge || Math.min(from.y, c.y, to.y) > cam.y + view.clientHeight / cam.z + edge) return [];
       return [{ a: from, c, b: to, color: t.color, chosen: selection.value?.kind === 'thread' && selection.value.id === t.id }];
     });
-    drawThreads(ctx, lines, s);
+    drawThreads(ctx, lines, s, b.line);
     this.dress(b);
   }
 
@@ -604,10 +622,12 @@ export class Stage {
     const { cam } = this;
     const left = r.left + (box.x - cam.x) * cam.z;
     const top = r.top + (box.y - cam.y) * cam.z;
-    // Below, past the handle that turns the piece; above if there is no room; inside if there is none either.
-    const gap = p ? 46 : 14;
-    const below = top + box.h * cam.z + gap;
-    const y = below + tools.offsetHeight < r.bottom - 8 ? below : Math.max(r.top + 8, Math.min(r.bottom - tools.offsetHeight - 8, top - tools.offsetHeight - 14));
+    // Above, where it covers neither the handles nor what hangs below; past the handle that turns the piece if there is no room; inside if there is none either.
+    const tall = tools.offsetHeight;
+    const above = top - tall - 16;
+    const below = top + box.h * cam.z + (p ? 46 : 14);
+    const low = r.bottom - THINGS;
+    const y = above > r.top ? Math.min(above, low - tall - 8) : below + tall < low ? below : Math.max(r.top + 8, low - tall - 8);
     const x = Math.min(innerWidth - tools.offsetWidth - 8, Math.max(8, left + (box.w * cam.z) / 2 - tools.offsetWidth / 2));
     tools.style.left = `${Math.round(x)}px`;
     tools.style.top = `${Math.round(y)}px`;

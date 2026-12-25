@@ -1,18 +1,37 @@
 import { useEffect, useState } from 'preact/hooks';
 import { t } from '../i18n/index.ts';
+import { GROUND_COLORS, groundColor, lineColor, lookOf, THEME_LOOK } from '../model/look.ts';
 import { setSize, smallestSize } from '../model/ops.ts';
-import { BUILTIN, MAX_SIDE, type Board, type Material } from '../model/types.ts';
-import { TEXTURES } from '../stage/materials.ts';
-import { addMaterial, board, commit, dropMaterial, loadMaterials, materials, say } from '../store/app.ts';
+import { BUILTIN, MAX_SIDE, THEMES, type Board, type Material, type Theme } from '../model/types.ts';
+import { addMaterial, board, commit, dressBoard, dropMaterial, loadMaterials, materials, say } from '../store/app.ts';
 import { isFull } from '../store/db.ts';
 import { show, shown, takeIn } from '../store/images.ts';
 import { exportFile, exportImage } from './actions.ts';
-import { Menu } from './common.tsx';
+import { Choice, Menu, Palette } from './common.tsx';
+import { frameVars, useGround } from './ground.ts';
 import { outlineOpen } from './Outline.tsx';
 
-function BoardMenu({ b }: { b: Board }) {
+const THEME_NAME = { detective: 'detective', chalk: 'chalkTheme', night: 'night' } as const;
+
+function ThemeButton({ theme, on }: { theme: Theme; on: boolean }) {
+  const look = THEME_LOOK[theme];
+  const ground = useGround(look.material, 130);
+  return (
+    <button type="button" aria-pressed={on} onClick={() => dressBoard(look)}>
+      <i class={`sample ${theme}`} style={{ ...ground, ...frameVars(look), '--thread': lineColor(look) }} />
+      {t(THEME_NAME[theme])}
+    </button>
+  );
+}
+
+function Ground({ material }: { material: Material }) {
+  return <i style={useGround(material, 150)} />;
+}
+
+function ThemeMenu({ b }: { b: Board }) {
   const m = b.material;
-  const put = (material: Material) => commit({ ...board.value!, material });
+  const look = lookOf(b);
+  const put = (material: Material) => dressBoard({ material });
   useEffect(() => {
     void loadMaterials().then(() => show(materials.value.map((x) => x.id)));
   }, []);
@@ -31,11 +50,14 @@ function BoardMenu({ b }: { b: Board }) {
   if (m.kind === 'own' && !list.some((x) => x.id === m.image)) list.push({ id: m.image, name: shown.value.get(m.image)?.meta.name ?? '', added: 0 });
   return (
     <>
+      <div class="themes" role="group" aria-label={t('theme')}>
+        {THEMES.map((theme) => <ThemeButton key={theme} theme={theme} on={look.theme === theme} />)}
+      </div>
       <h2>{t('material')}</h2>
       <div class="materials">
         {BUILTIN.map((kind) => (
-          <button type="button" key={kind} aria-pressed={m.kind === kind} onClick={() => put({ kind })}>
-            <i style={kind === 'plain' ? { background: '#3d5650' } : { backgroundImage: `url("${TEXTURES[kind]}")` }} />
+          <button type="button" key={kind} aria-pressed={m.kind === kind} onClick={() => { if (m.kind !== kind) put({ kind }); }}>
+            <Ground material={m.kind === kind ? m : { kind }} />
             {t(kind)}
           </button>
         ))}
@@ -54,28 +76,22 @@ function BoardMenu({ b }: { b: Board }) {
           {t('yours')}
         </label>
       </div>
-      {m.kind === 'own' && (
-        <fieldset class="choice">
-          <legend>{t('fit')}</legend>
-          <div>
-            <button type="button" aria-pressed={m.fit === 'cover'} onClick={() => put({ ...m, fit: 'cover' })}>{t('fitCover')}</button>
-            <button type="button" aria-pressed={m.fit === 'tile'} onClick={() => put({ ...m, fit: 'tile' })}>{t('fitTile')}</button>
-          </div>
-        </fieldset>
-      )}
-      <h2>{t('size')}</h2>
-      <Size b={b} />
+      {m.kind === 'own'
+        ? <Choice label={t('fit')} value={m.fit} options={[['cover', t('fitCover')], ['tile', t('fitTile')]]} onPick={(fit) => put({ ...m, fit })} />
+        : <Palette label={t('groundColor')} colors={GROUND_COLORS[m.kind]} value={groundColor(m).toLowerCase()} onPick={(color) => dressBoard({ material: color === GROUND_COLORS[m.kind][0] ? { kind: m.kind } : { kind: m.kind, color } }, 'ground')} />}
+      <Choice label={t('line')} value={look.line} options={[['wool', t('wool')], ['chalk', t('chalk')]]} onPick={(line) => dressBoard({ line })} />
+      <Choice label={t('fixing')} value={look.fix} options={[['pin', t('pin')], ['magnet', t('magnet')], ['tape', t('tape')]]} onPick={(fix) => dressBoard({ fix })} />
     </>
   );
 }
 
-function Size({ b }: { b: Board }) {
+function Size({ b, id }: { b: Board; id: string }) {
   const min = smallestSize(b);
   const field = (side: 'w' | 'h') => (
     <span class="side">
-      <label for={`side-${side}`}>{t(side === 'w' ? 'width' : 'height')}</label>
+      <label for={`${id}-${side}`}>{t(side === 'w' ? 'width' : 'height')}</label>
       <input
-        id={`side-${side}`} type="number" min={min[side]} max={MAX_SIDE} step={100} value={b[side]}
+        id={`${id}-${side}`} type="number" min={min[side]} max={MAX_SIDE} step={100} value={b[side]}
         onChange={(e) => {
           const n = e.currentTarget.valueAsNumber;
           commit(setSize(board.value!, side === 'w' ? n : b.w, side === 'h' ? n : b.h), 'size');
@@ -103,10 +119,23 @@ export function TopBar() {
   return (
     <header class="top">
       <a class="back" href="#/" aria-label={t('backToBoards')}><span aria-hidden="true">‹</span><span class="wide">{t('backToBoards')}</span></a>
-      <input class="title" value={b.title} placeholder={t('untitled')} aria-label={t('boardTitle')} maxLength={1000} onInput={(e) => commit({ ...board.value!, title: e.currentTarget.value }, 'title')} onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); }} />
-      <button type="button" aria-expanded={outlineOpen.value} onClick={() => { outlineOpen.value = !outlineOpen.value; }}>{t('find')}</button>
-      <Menu label={t('board')}>{() => <BoardMenu b={b} />}</Menu>
-      <Menu label={t('export')}>{(close) => <ExportMenu b={b} close={close} />}</Menu>
+      <input class="title" size={Math.max(6, Math.min(60, (b.title || t('untitled')).length))} value={b.title} placeholder={t('untitled')} aria-label={t('boardTitle')} maxLength={1000} onInput={(e) => commit({ ...board.value!, title: e.currentTarget.value }, 'title')} onKeyDown={(e) => { if (e.key === 'Enter') e.currentTarget.blur(); }} />
+      <span class="space" />
+      <button type="button" class="wide" aria-expanded={outlineOpen.value} onClick={() => { outlineOpen.value = !outlineOpen.value; }}>{t('find')}</button>
+      <Menu label={t('theme')}>{() => <ThemeMenu b={b} />}</Menu>
+      <Menu class="wide" label={t('size')}>{() => <Size b={b} id="size" />}</Menu>
+      <Menu class="wide" label={t('export')}>{(close) => <ExportMenu b={b} close={close} />}</Menu>
+      <Menu class="narrow" label={t('more')}>
+        {(close) => (
+          <>
+            <button type="button" class="row" onClick={() => { close(); outlineOpen.value = true; }}>{t('find')}</button>
+            <h2>{t('size')}</h2>
+            <Size b={b} id="more-size" />
+            <h2>{t('export')}</h2>
+            <ExportMenu b={b} close={close} />
+          </>
+        )}
+      </Menu>
     </header>
   );
 }

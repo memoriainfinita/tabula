@@ -14,6 +14,8 @@ export interface BoardRecord {
   /** A small picture of the board, and the change it shows. */
   thumb?: Blob;
   thumbOf?: number;
+  /** The board that comes with the app, and the language it was written in. */
+  example?: string;
 }
 export interface ImageRecord {
   id: string;

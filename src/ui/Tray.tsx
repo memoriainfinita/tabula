@@ -7,6 +7,7 @@ import { board, canRedo, canUndo, commit, linking, redo, select, selectedIds, un
 import { placePhotos, stage } from './actions.ts';
 import { edit } from './BoardView.tsx';
 import { Menu } from './common.tsx';
+import { lineName } from './Tools.tsx';
 
 function add(make: (b: Board, at: { x: number; y: number }) => Piece) {
   const b = board.value;
@@ -34,12 +35,12 @@ export function Tray() {
     const ids = [...selectedIds.value];
     linking.value = linking.value ? null : { from: ids.length === 1 ? ids[0] : null };
   };
-  const photo = <><i class="t-photo" />{t('photo')}</>;
+  const photo = <><i class="t-photo" /><span>{t('photo')}</span></>;
   return (
     <footer class="tray" id="tray">
       <div class="things" role="group" aria-label={t('putOnBoard')}>
         {folders ? (
-          <Menu label={photo}>
+          <Menu up label={photo}>
             {(close) => (
               <>
                 <button type="button" class="row" onClick={() => { close(); files.current?.click(); }}>{t('photos')}</button>
@@ -48,11 +49,11 @@ export function Tray() {
             )}
           </Menu>
         ) : <button type="button" onClick={() => files.current?.click()}>{photo}</button>}
-        <button type="button" onClick={() => add(makeNote)}><i class="t-note" />{t('note')}</button>
-        <button type="button" onClick={() => add(makeClip)}><i class="t-clip" />{t('clip')}</button>
-        <button type="button" onClick={() => add(makeSwatch)}><i class="t-swatch" />{t('swatch')}</button>
-        <button type="button" onClick={() => add(makeZone)}><i class="t-zone" />{t('zone')}</button>
-        <button type="button" aria-pressed={linking.value !== null} onClick={startThread}><i class="t-spool" />{t('thread')}</button>
+        <button type="button" onClick={() => add(makeNote)}><i class="t-note" /><span>{t('note')}</span></button>
+        <button type="button" onClick={() => add(makeClip)}><i class="t-clip" /><span>{t('clip')}</span></button>
+        <button type="button" onClick={() => add(makeSwatch)}><i class="t-swatch" /><span>{t('swatch')}</span></button>
+        <button type="button" onClick={() => add(makeZone)}><i class="t-zone" /><span>{t('zone')}</span></button>
+        <button type="button" aria-pressed={linking.value !== null} onClick={startThread}><i class={board.value?.line === 'chalk' ? 't-chalk' : 't-spool'} /><span>{lineName()}</span></button>
         <input ref={files} class="hidden-file" type="file" accept="image/*" multiple tabIndex={-1} aria-hidden="true" data-pick="photos" onChange={(e) => take(e.currentTarget, false)} />
         <input ref={folder} class="hidden-file" type="file" {...{ webkitdirectory: true }} tabIndex={-1} aria-hidden="true" data-pick="folder" onChange={(e) => take(e.currentTarget, true)} />
       </div>
