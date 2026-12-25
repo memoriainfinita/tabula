@@ -7,7 +7,7 @@ import { addPieces, layOut, makeNote, makePhoto } from '../model/ops.ts';
 import { safeLink, type Board, type Piece } from '../model/types.ts';
 import { bestScale, paint, toBlob } from '../stage/paint.ts';
 import type { Stage } from '../stage/stage.ts';
-import { board, boards, commit, hush, importBoard, loadBoards, markExported, say, select, titleOf } from '../store/app.ts';
+import { board, boards, commit, hush, importBoard, loadBoards, markExported, savedVersion, say, select, titleOf } from '../store/app.ts';
 import { db, isFull } from '../store/db.ts';
 import { decode, redraw, takeInAll, thumbOf } from '../store/images.ts';
 
@@ -138,9 +138,10 @@ async function out(b: Board, ext: string, make: () => Promise<Blob>) {
 }
 
 export async function exportFile(b: Board, keepMetadata: boolean) {
+  const version = await savedVersion(b.id);
   const done = await out(b, 'tabula', () => pack(b, { keepMetadata, redraw, get: async (id) => (await db()).get('images', id) }));
   if (!done) return;
-  await markExported(b.id);
+  await markExported(b.id, version);
   if (boards.value) await loadBoards();
 }
 

@@ -306,6 +306,38 @@ test('boards: name, copy, delete and back, file out and in, without the place', 
   await expect.poll(() => page.locator('.piece img').evaluate((i: HTMLImageElement) => i.naturalWidth)).toBe(640);
 });
 
+test('a copy counts for what it holds, not for when it was made', async ({ page }) => {
+  await newBoard(page);
+  // Exported at once, before the change is saved
+  const exportNow = (title: string, after?: string) => page.evaluate(async ([title, after]) => {
+    const button = (text: string) => [...document.querySelectorAll('button')].find((b) => b.textContent!.includes(text) || b.getAttribute('aria-label') === text)!;
+    const write = (text: string) => {
+      const field = document.querySelector<HTMLInputElement>('input[aria-label="Nombre del tablero"]')!;
+      field.value = text;
+      field.dispatchEvent(new Event('input', { bubbles: true }));
+    };
+    write(title!);
+    button('Exportar').click();
+    while (!button('Archivo de Tabula')) await new Promise(requestAnimationFrame);
+    button('Archivo de Tabula').click();
+    if (after) write(after);
+  }, [title, after]);
+  const wall = async () => {
+    await expect(page.getByText(/^Exportado: /)).toBeVisible();
+    await page.getByRole('link', { name: 'Tableros' }).click();
+  };
+  await exportNow('uno');
+  await wall();
+  await expect(page.getByText('Copia al día')).toBeVisible();
+
+  // Changed while the file was being made
+  await page.locator('.card:not(.new) a.hung').click();
+  await expect(page.locator('.board')).toBeVisible();
+  await exportNow('dos', 'tres');
+  await wall();
+  await expect(page.getByText(/Cambios sin copia/)).toBeVisible();
+});
+
 test('a broken file is refused', async ({ page }) => {
   await page.goto('/');
   await page.locator('[data-pick=board]').setInputFiles({ name: 'x.tabula', mimeType: '', buffer: Buffer.from('no es un zip') });

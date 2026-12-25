@@ -251,7 +251,13 @@ export async function trashBoard(r: BoardRecord) {
   });
 }
 
-export const markExported = (id: string) => patch(id, { exported: Date.now() });
+/** Saves what is pending and tells which version of the board is on disk. */
+export async function savedVersion(id: string): Promise<number> {
+  await flush();
+  return (await (await db()).get('boards', id))?.modified ?? 0;
+}
+/** `version`: the one the copy holds. A change made while the file was being written is not in it. */
+export const markExported = (id: string, version: number) => patch(id, { exported: version });
 export const saveThumb = (id: string, thumb: Blob, thumbOf: number) => patch(id, { thumb, thumbOf });
 
 export async function addMaterial(id: string, name: string) {
