@@ -1,10 +1,13 @@
 # Tabula
 
+[![Live app](https://img.shields.io/badge/app-GitHub%20Pages-blue)](https://memoriainfinita.github.io/tabula/)
 [![License: GPL v3](https://img.shields.io/badge/license-GPLv3-blue.svg)](LICENSE)
 
 An evidence board on your screen, like the ones in detective stories: pin photos, notes and clippings, move them by hand and join them with thread. For plans and ideas, investigations, mood boards or the photos of a trip.
 
 Free, without accounts or tracking. Nothing leaves your device.
+
+**[Open Tabula](https://memoriainfinita.github.io/tabula/)**
 
 ![A cork board with photos, notes and a newspaper clipping joined by red thread](docs/board.png)
 
@@ -66,3 +69,7 @@ TypeScript, Preact and Vite. Every piece is an element of the page, so the keybo
 ## Licence
 
 [GPL-3.0](LICENSE). The handwriting is [Kalam](https://github.com/itfoundry/kalam), by Indian Type Foundry, under the SIL Open Font License.
+
+## Credits
+
+Developed by [@memoriainfinita](https://github.com/memoriainfinita) with the assistance of Claude (Anthropic).

@@ -1,6 +1,6 @@
 ---
 created: 2026-12-24
-last_updated: 2026-12-24
+last_updated: 2026-12-25
 ---
 
 # Tabula — state
@@ -13,9 +13,9 @@ Tablón de investigación en pantalla, como los del FBI: fotos, notas y recortes
 
 ## Status
 
-**Retomar por:** que el usuario pruebe la app (`pnpm build`, `pnpm preview`, `http://localhost:4180`) y decida si se publica.
+**Retomar por:** darle una vuelta al diseño con el usuario (2026-12-25: «me gusta, pero hay que ver qué podemos mejorar»).
 
-**Fase:** draft. App programada entera. Repo local, sin remoto.
+**Fase:** publicado, en `memoriainfinita/tabula` y `https://memoriainfinita.github.io/tabula/`. App programada entera. La carpeta sigue en `0_draft`.
 
 - `PRD.md`: objetivo, usos, aspecto, dispositivos, requisitos y tecnología decididos
 - `design.md`: diseño de uso y técnico aprobado
@@ -24,7 +24,7 @@ Tablón de investigación en pantalla, como los del FBI: fotos, notas y recortes
 - `.archive/2025-tabula/`: el intento anterior (React y Konva), descartado. Fuera de git, solo en este disco. Varias funciones que daba por hechas no funcionaban
 - Posible antecesor: «Pizarra FBI», en `3_archived\ia tests\Pizarra app`. Tiene color, rotación y estilos de línea
 - Pruebas: `pnpm test` (modelo) y `pnpm e2e` (la app compilada, en Firefox, Chrome y Chrome con dedos simulados)
-- Preparado para GitHub Pages: `.github/workflows/ci.yml` prueba y publica al subir a `main`. Sin ejecutar todavía en GitHub
+- `.github/workflows/ci.yml` prueba y publica en GitHub Pages al subir a `main`. Un cambio solo de documentación no lanza nada
 - Las imágenes de `docs/`, `public/icons`, `public/social.png`, `src/assets` salen de `scripts/`
 - Sin probar: Safari, un móvil o una tableta reales, y un lector de pantalla de verdad (sí axe y el teclado)
 
@@ -36,5 +36,5 @@ Tablón de investigación en pantalla, como los del FBI: fotos, notas y recortes
 
 ## TODO
 
-- [ ] Crear el repo público `memoriainfinita/tabula` y publicar, con el sí del usuario
+- [ ] Revisar el diseño con el usuario
 - [ ] Probar la app en un móvil y una tableta reales
