@@ -1,5 +1,5 @@
 import { downloadZip } from 'client-zip';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { inkOn } from './color.ts';
 import { pack, unpack, type OpenError, type StoredImage } from './file.ts';
 import { boundsOf, distanceToCurve, insideZone, movePin, resize, toBoard, toPiece, type Point } from './geometry.ts';
@@ -52,6 +52,11 @@ describe('board', () => {
     expect(one.board.threads).toHaveLength(1);
     expect(removePieces(one.board, new Set([n1.id])).threads).toEqual([]);
     expect(full.threads).toEqual([]);
+  });
+  it('a tilt that rounds to nothing is 0, not -0', () => {
+    const random = vi.spyOn(Math, 'random').mockReturnValue(0.495);
+    expect(makeNote(b, { x: 0, y: 0 }).r).toBe(0);
+    random.mockRestore();
   });
   it('raises and lowers', () => {
     const z = (board: typeof b, id: string) => board.pieces.find((p) => p.id === id)!.z;

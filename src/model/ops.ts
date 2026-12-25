@@ -16,9 +16,11 @@ export const emptyBoard = (title: string): Board => ({
 export const topZ = (b: Board): number => b.pieces.reduce((z, p) => Math.max(z, p.z), 0) + 1;
 
 const jitter = (n: number) => (Math.random() - 0.5) * 2 * n;
+// Adding 0 turns -0 into 0: a file cannot keep the sign, and the piece would come back different.
+const tilt = () => Math.round(jitter(2.5) * 10) / 10 + 0;
 
 const hang = (b: Board, at: Point, w: number) => ({
-  id: newId(), x: at.x, y: at.y, w, r: Math.round(jitter(2.5) * 10) / 10, z: topZ(b), at: 0.5, fix: 'pin' as const,
+  id: newId(), x: at.x, y: at.y, w, r: tilt(), z: topZ(b), at: 0.5, fix: 'pin' as const,
 });
 
 export const makeNote = (b: Board, at: Point, text = ''): Piece => ({ ...hang(b, at, 220), type: 'note', text, color: NOTE_COLORS[0] });
