@@ -533,6 +533,8 @@ export class Stage {
     this.down = null;
     this.release(true);
     if (d && !d.moved && e.button === 0) this.tap(d);
+    // Two taps with something dragged in between are not a double one.
+    else this.lastTap.id = '';
   }
 
   private onCancel(e: PointerEvent) {
