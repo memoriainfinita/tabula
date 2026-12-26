@@ -1,6 +1,6 @@
 ---
 created: 2026-12-24
-last_updated: 2026-12-25
+last_updated: 2026-12-26
 ---
 
 # Tabula — state
@@ -13,9 +13,9 @@ Tablón de investigación en pantalla, como los del FBI: fotos, notas y recortes
 
 ## Status
 
-**Retomar por:** decidir con el usuario si se publica lo que está en local (piezas nuevas, dibujo, voz, temas e hilos).
+**Retomar por:** probar la app en un móvil y una tableta reales, y la grabación con un micrófono real.
 
-**Fase:** publicado, en `memoriainfinita/tabula` y `https://memoriainfinita.github.io/tabula/`. El rediseño (temas, colores del fondo, tiza, imanes, tablero de ejemplo) y tirar del marco se publicaron el 2026-12-25. Las piezas nuevas, el dibujo a mano, la voz, los tres temas nuevos y los tipos de hilo están terminados y con commit en local, sin subir. La carpeta sigue en `0_draft`.
+**Fase:** publicado, en `memoriainfinita/tabula` y `https://memoriainfinita.github.io/tabula/`. El rediseño (temas, colores del fondo, tiza, imanes, tablero de ejemplo) y tirar del marco se publicaron el 2026-12-25. Las piezas nuevas, el dibujo a mano, la voz, los tres temas nuevos y los tipos de hilo se publicaron el 2026-12-26. La carpeta sigue en `0_draft`.
 
 - `PRD.md`: objetivo, usos, aspecto, dispositivos, requisitos y tecnología decididos
 - `design.md`: diseño de uso y técnico aprobado
