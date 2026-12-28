@@ -67,7 +67,10 @@ async function picture(ctx: Ctx, p: Pick<Photo, 'image' | 'crop'>, x: number, y:
   if (!r) return;
   // The thumbnail is enough unless the photo comes out larger than it.
   const large = (w * ctx.getTransform().a) / (p.crop?.w ?? 1) > 800;
-  const { img, done } = await decode(large ? r.blob : (r.thumb ?? r.blob));
+  const seen = await decode(large ? r.blob : (r.thumb ?? r.blob)).catch(() => null);
+  // One that cannot be read leaves its place empty.
+  if (!seen) return;
+  const { img, done } = seen;
   try {
     const c = p.crop ?? middle(img.naturalWidth / img.naturalHeight, w / h);
     ctx.imageSmoothingQuality = 'high';
@@ -598,7 +601,9 @@ async function ground(ctx: Ctx, b: Board) {
   if (material.kind === 'own') {
     const r = await (await db()).get('images', material.image);
     if (!r) return;
-    ({ img, done } = await decode(material.fit === 'cover' ? r.blob : (r.thumb ?? r.blob)));
+    const seen = await decode(material.fit === 'cover' ? r.blob : (r.thumb ?? r.blob)).catch(() => null);
+    if (!seen) return;
+    ({ img, done } = seen);
     if (material.fit === 'cover') {
       const k = Math.max(b.w / img.naturalWidth, b.h / img.naturalHeight);
       const w = img.naturalWidth * k;

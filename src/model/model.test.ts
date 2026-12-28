@@ -290,6 +290,30 @@ describe('metadata', () => {
     expect(out[20]).toBe(0b10000);
     expect(new DataView(out.buffer).getUint32(4, true)).toBe(out.length - 8);
   });
+  it('keeps which way up a PNG and a WebP go, and nothing else', () => {
+    const be = (n: number) => [n >>> 24, (n >> 16) & 255, (n >> 8) & 255, n & 255];
+    const chunk = (name: string, data: Uint8Array) => bytes(be(data.length), name, data, [0, 0, 0, 0]);
+    // The block of the JPEG: its date and its secrets, and a 6.
+    const from = str(jpeg).indexOf('Exif\0\0') + 6;
+    const tiff = jpeg.subarray(from, from + ((jpeg[from - 8] << 8) | jpeg[from - 7]) - 8);
+    expect(readExif(bytes([0x89], 'PNG\r\n', [0x1a, 0x0a], chunk('eXIf', tiff)))).toEqual({ orientation: 6, taken: '2025-08-03T19:20:21' });
+    const png = stripMetadata(bytes([0x89], 'PNG\r\n', [0x1a, 0x0a], chunk('IHDR', bytes('head')), chunk('IDAT', bytes('pixels')), chunk('eXIf', tiff), chunk('IEND', bytes())))!;
+    expect(readExif(png)).toEqual({ orientation: 6 });
+    expect(str(png)).not.toContain('SECRET');
+    const riff = (name: string, data: Uint8Array) => bytes(name, be(data.length).reverse(), data, data.length % 2 ? [0] : []);
+    const body = bytes('WEBP', riff('VP8X', new Uint8Array([0b1000, 0, 0, 0, 0, 0, 0, 0, 0, 0])), riff('VP8 ', bytes('pix')), riff('EXIF', tiff));
+    const webp = stripMetadata(bytes('RIFF', be(body.length).reverse(), body))!;
+    expect(readExif(webp)).toEqual({ orientation: 6 });
+    expect(webp[20]).toBe(0b1000);
+    expect(str(webp)).not.toContain('SECRET');
+  });
+  it('leaves for drawing again what does not follow in order', () => {
+    const at = str(jpeg).indexOf('COMMENT') + 7;
+    expect(stripMetadata(bytes(jpeg.subarray(0, at), [0, 0], jpeg.subarray(at)))).toBeNull();
+    // Cut short while the picture was being written: it shows as far as it goes.
+    const cut = jpeg.subarray(0, str(jpeg).indexOf('TRAILER') - 6);
+    expect(str(stripMetadata(cut)!).endsWith('\xff\xd9')).toBe(true);
+  });
   it('survives damaged files', () => {
     for (let n = 0; n < jpeg.length; n++) {
       expect(() => {
@@ -312,7 +336,7 @@ describe('.tabula file', () => {
   const options = { get: async (id: string) => stored[id], getSound: async () => undefined, redraw: async () => new Blob(['redrawn'], { type: 'image/png' }) };
 
   it('goes out and back, cleaned, with new ids', async () => {
-    const back = await unpack(await pack(board, { ...options, keepMetadata: false }));
+    const back = await unpack((await pack(board, { ...options, keepMetadata: false })).file);
     expect(back.board.title).toBe('Viaje a Ávila');
     expect(back.board.id).not.toBe(board.id);
     expect(back.board.pieces[1]).toEqual({ ...note, id: back.board.pieces[1].id });
@@ -325,22 +349,54 @@ describe('.tabula file', () => {
     expect([mat.meta.type, await mat.blob.text()]).toEqual(['image/png', 'redrawn']);
   });
   it('keeps the photo as it is when asked', async () => {
-    const back = await unpack(await pack(board, { ...options, keepMetadata: true }));
+    const back = await unpack((await pack(board, { ...options, keepMetadata: true })).file);
     expect(new Uint8Array(await back.images[0].blob.arrayBuffer())).toEqual(jpeg);
   });
   it('takes voices, drawings and ticks along', async () => {
     const meta = { id: 'tape', name: 'Inés.webm', type: 'audio/webm', seconds: 4.2 };
     const list = { ...(makeList(b, { x: 300, y: 300 }) as List), text: 'a\nb', done: [true, false], ink: [{ c: '#c4242c', w: 8, p: [1, 2, 3, 4] }] };
     const from = addPieces(b, [makeVoice(b, { x: 600, y: 300 }, meta, 'Inés'), list]);
-    const back = await unpack(await pack(from, { ...options, getSound: async () => ({ meta, blob: new Blob(['hiss']) }), keepMetadata: false }));
+    const back = await unpack((await pack(from, { ...options, getSound: async () => ({ meta, blob: new Blob(['hiss']) }), keepMetadata: false })).file);
     const [voice, kept] = back.board.pieces as [Voice, List];
     expect(voice.sound).toBe(back.sounds[0].meta.id);
     expect(voice.sound).not.toBe('tape');
     expect(await back.sounds[0].blob.text()).toBe('hiss');
     expect(kept).toEqual({ ...list, id: kept.id });
   });
+  it('goes without what was lost, and says so', async () => {
+    const { file, missing } = await pack(board, { ...options, get: async (id) => (id === 'pic' ? undefined : stored[id]), keepMetadata: true });
+    expect(missing).toBe(1);
+    const back = await unpack(file);
+    expect(back.missing).toBe(1);
+    expect(back.images).toHaveLength(1);
+    expect(back.board.pieces).toHaveLength(2);
+    expect((back.board.pieces[0] as Photo).image).not.toBe('pic');
+    // One that can be neither cleaned nor drawn again
+    const redraw = () => Promise.reject(new Error('damaged'));
+    expect((await pack(board, { ...options, redraw, keepMetadata: false })).missing).toBe(1);
+  });
+  it('takes pictures of any shape, and none that would not open again', async () => {
+    const of = (w: number, h: number) => {
+      const meta = { ...image('pic'), w, h };
+      const from = addPieces(b, [makePhoto(b, { x: 200, y: 200 }, meta)]);
+      return pack(from, { ...options, get: async () => ({ meta, blob: stored.pic.blob }), keepMetadata: true });
+    };
+    expect((await unpack((await of(1, 1500)).file)).images[0].meta.h).toBe(1500);
+    expect((await unpack((await of(100000, 1)).file)).images[0].meta.w).toBe(100000);
+    await expect(of(100001, 1)).rejects.toThrow();
+  });
+  it('leaves out dates that do not exist', async () => {
+    const dated = (date: string, taken: string) => {
+      const from = { ...board, pieces: board.pieces.map((p) => ({ ...p, date })) };
+      return pack(from, { ...options, get: async (id) => ({ ...stored[id], meta: { ...stored[id].meta, taken } }), keepMetadata: true }).then(({ file }) => unpack(file));
+    };
+    const good = await dated('2024-02-29', '2024-02-29T10:00:00');
+    expect([good.board.pieces[0].date, good.images[0].meta.taken]).toEqual(['2024-02-29', '2024-02-29T10:00:00']);
+    const bad = await dated('2023-02-29', '2024-00-00T10:00:00');
+    expect([bad.board.pieces[0].date, bad.images[0].meta.taken]).toEqual([undefined, undefined]);
+  });
   it('refuses what it cannot read', async () => {
-    const file = await pack(board, { ...options, keepMetadata: true });
+    const { file } = await pack(board, { ...options, keepMetadata: true });
     const swap = async (from: string, to: string) => {
       const entries = await unzip(file);
       const json = await (await entries.get('tabula.json')!()).text();
@@ -352,7 +408,8 @@ describe('.tabula file', () => {
     expect(await why(await swap('"title"', '"title"'))).toBe('opened');
     // From before there were voices
     expect(await why(await swap('"version":3', '"version":2'))).toBe('opened');
-    expect(await why(await swap('"version":3', '"version":4'))).toBe('newer');
+    expect(await why(await swap('"version":3', '"version":4'))).toBe('opened');
+    expect(await why(await swap('"version":3', '"version":5'))).toBe('newer');
     expect(await why(await swap(photo.id, 'someone-else'))).toBe('broken');
     expect(await why(await swap('images/pic.jpg', '../pic.jpg'))).toBe('broken');
     expect(await why(new Blob(['hello']))).toBe('broken');

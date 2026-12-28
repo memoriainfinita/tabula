@@ -8,6 +8,13 @@ const color = colorSchema;
 const text = v.pipe(v.string(), v.maxLength(20000));
 const short = v.pipe(v.string(), v.maxLength(1000));
 
+/** A day of the calendar, `YYYY-MM-DD`: cameras without a clock write months and days that do not exist. */
+export function isDay(value: string): boolean {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const d = new Date(`${value}T00:00:00Z`);
+  return !Number.isNaN(d.getTime()) && d.toISOString().startsWith(value);
+}
+
 export const MAX_SIDE = 30000;
 export const MIN_BOARD = { w: 800, h: 500 };
 
@@ -53,7 +60,7 @@ const base = {
   /** How far along the top edge the pin is, from 0 to 1. */
   at: num(0, 1),
   fix: v.picklist([...FIXES, 'none']),
-  date: v.optional(v.pipe(v.string(), v.regex(/^\d{4}-\d{2}-\d{2}$/))),
+  date: v.fallback(v.optional(v.pipe(v.string(), v.check(isDay))), undefined),
   link: v.optional(v.pipe(v.string(), v.maxLength(4000), v.check((s) => safeLink(s) !== null))),
   ink,
 };
@@ -68,7 +75,7 @@ const photo = v.object({
   type: v.literal('photo'),
   image: id,
   /** Width over height of the whole picture. */
-  ratio: num(0.001, 1000),
+  ratio: num(0.00001, 100000),
   crop: v.optional(cropSchema),
   /** White border with room for a caption. */
   frame: v.boolean(),

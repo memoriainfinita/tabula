@@ -98,11 +98,28 @@ function sniff(d: Uint8Array): string | undefined {
 }
 
 /** A smaller copy to show; none when the picture is already small or moves. */
-export async function thumbOf(img: HTMLImageElement, type: string): Promise<Blob | undefined> {
+async function thumbOf(img: HTMLImageElement, type: string): Promise<Blob | undefined> {
   const side = Math.max(img.naturalWidth, img.naturalHeight);
   // An animation keeps moving only if it is shown as it came.
   if (type === 'image/gif' || side <= THUMB) return undefined;
   return draw(img, THUMB / side, type === 'image/jpeg' ? 'image/jpeg' : 'image/png', 0.85);
+}
+
+/** What a file holds: no side is written longer than this. */
+const LONGEST = 100000;
+function sizeOf(img: HTMLImageElement): { w: number; h: number } {
+  const k = Math.min(1, LONGEST / Math.max(img.naturalWidth, img.naturalHeight));
+  return { w: Math.max(1, Math.round(img.naturalWidth * k)), h: Math.max(1, Math.round(img.naturalHeight * k)) };
+}
+
+/** The size of a picture and its thumbnail. Throws if the browser cannot read it. */
+export async function measured(blob: Blob, type: string): Promise<{ size: { w: number; h: number }; thumb?: Blob }> {
+  const { img, done } = await decode(blob);
+  try {
+    return { size: sizeOf(img), thumb: await thumbOf(img, type) };
+  } finally {
+    done();
+  }
 }
 
 /** Takes in one picture. Throws if the browser cannot read it or there is no room for it. */
@@ -115,7 +132,7 @@ export async function takeIn(file: File): Promise<ImageMeta> {
   try {
     const { taken } = readExif(head);
     if (!isImageType(type)) blob = await draw(img, 1, 'image/jpeg', 0.95);
-    const meta: ImageMeta = { id: newId(), name: file.name.slice(0, 1000), type: blob.type, w: img.naturalWidth, h: img.naturalHeight, ...(taken && { taken }) };
+    const meta: ImageMeta = { id: newId(), name: file.name.slice(0, 1000), type: blob.type, ...sizeOf(img), ...(taken && { taken }) };
     const thumb = await thumbOf(img, blob.type);
     const record: ImageRecord = { id: meta.id, meta, blob, ...(thumb && { thumb }) };
     await (await db()).put('images', record);

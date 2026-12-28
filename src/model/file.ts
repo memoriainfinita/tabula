@@ -3,14 +3,15 @@ import { downloadZip } from 'client-zip';
 import * as v from 'valibot';
 import { stripMetadata } from './metadata.ts';
 import { copyBoard } from './ops.ts';
-import { boardSchema, newId, type Board, type ImageMeta, type SoundMeta } from './types.ts';
+import { boardSchema, isDay, newId, type Board, type ImageMeta, type SoundMeta } from './types.ts';
 import { unzip } from './unzip.ts';
 
 /**
  * An older app would refuse a newer file as damaged; the number lets it say why. 2 added themes, slate, chalk and magnets;
- * 3, drawings, sheets, lists, people, stamps, recordings, and more kinds of thread and ground.
+ * 3, drawings, sheets, lists, people, stamps, recordings, and more kinds of thread and ground; 4, pictures and recordings
+ * that were already lost when the copy was made. A file that lacks none says 3, and older apps open it.
  */
-export const VERSION = 3;
+export const VERSION = 4;
 const EXT = {
   'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp', 'image/gif': 'gif', 'image/avif': 'avif', 'image/svg+xml': 'svg', 'image/bmp': 'bmp',
 } as const;
@@ -34,7 +35,7 @@ const fileSchema = v.object({
     type: v.picklist(Object.keys(EXT) as ImageType[]),
     w: side,
     h: side,
-    taken: v.optional(v.pipe(v.string(), v.regex(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}$/))),
+    taken: v.fallback(v.optional(v.pipe(v.string(), v.regex(/T\d{2}:\d{2}:\d{2}$/), v.check((s) => isDay(s.slice(0, -9))))), undefined),
     file: v.pipe(v.string(), v.regex(/^images\/[\w-][\w.-]*$/)),
   })), v.maxLength(20000)),
   sounds: v.optional(v.pipe(v.array(v.object({
@@ -44,6 +45,8 @@ const fileSchema = v.object({
     seconds: v.pipe(v.number(), v.finite(), v.minValue(0), v.maxValue(1e6)),
     file: v.pipe(v.string(), v.regex(/^sounds\/[\w-][\w.-]*$/)),
   })), v.maxLength(20000))),
+  /** On the board, but not in the file. */
+  missing: v.optional(v.array(v.string())),
 });
 
 export function imagesOf(b: Board): Set<string> {
@@ -64,23 +67,31 @@ export interface PackOptions {
   redraw(blob: Blob): Promise<Blob>;
 }
 
-async function clean(image: StoredImage, redraw: PackOptions['redraw']): Promise<StoredImage> {
+/** What goes in the file with whatever it says about itself. Recordings do too, all of them. */
+export const isKeptWhole = (type: string): boolean => ['image/svg+xml', 'image/gif', 'image/bmp'].includes(type);
+
+async function clean(image: StoredImage, redraw: PackOptions['redraw']): Promise<StoredImage | undefined> {
   const { meta, blob } = image;
-  if (['image/svg+xml', 'image/gif', 'image/bmp'].includes(meta.type)) return image;
+  if (isKeptWhole(meta.type)) return image;
   const bytes = stripMetadata(new Uint8Array(await blob.arrayBuffer()));
   if (bytes) return { meta, blob: new Blob([bytes], { type: meta.type }) };
-  const again = await redraw(blob);
+  const again = await redraw(blob).catch(() => null);
+  // It can be neither cleaned nor seen.
+  if (!again) return undefined;
   return { meta: { ...meta, type: again.type }, blob: again };
 }
 
-export async function pack(board: Board, options: PackOptions): Promise<Blob> {
+/** `missing`: how many pictures and recordings of the board are not in the file, because there was nothing left of them. */
+export async function pack(board: Board, options: PackOptions): Promise<{ file: Blob; missing: number }> {
+  const missing: string[] = [];
   // One picture at a time: a trip can weigh more than the memory of a phone.
   async function* entries() {
     const images: unknown[] = [];
     for (const id of imagesOf(board)) {
-      const found = await options.get(id);
-      if (!found) throw new Error('missing image');
-      const { meta, blob } = options.keepMetadata ? found : await clean(found, options.redraw);
+      const stored = await options.get(id);
+      const found = stored && !options.keepMetadata ? await clean(stored, options.redraw) : stored;
+      if (!found) { missing.push(id); continue; }
+      const { meta, blob } = found;
       const file = `images/${id}.${EXT[meta.type as ImageType]}`;
       images.push({ ...meta, id, file });
       yield { name: file, input: blob, lastModified: new Date(0) };
@@ -88,15 +99,18 @@ export async function pack(board: Board, options: PackOptions): Promise<Blob> {
     const sounds: unknown[] = [];
     for (const id of soundsOf(board)) {
       const found = await options.getSound(id);
-      if (!found) throw new Error('missing sound');
+      if (!found) { missing.push(id); continue; }
       const file = `sounds/${id}.${SOUND_EXT[found.meta.type as SoundType]}`;
       sounds.push({ ...found.meta, id, file });
       yield { name: file, input: found.blob, lastModified: new Date(0) };
     }
-    yield { name: 'tabula.json', input: JSON.stringify({ format: 'tabula', version: VERSION, board, images, sounds }) };
+    const data = { format: 'tabula', version: missing.length ? VERSION : 3, board, images, sounds, ...(missing.length && { missing }) };
+    // Better no copy than one that will not open.
+    v.parse(fileSchema, data);
+    yield { name: 'tabula.json', input: JSON.stringify(data) };
   }
   const zip = await downloadZip(entries()).blob();
-  return zip.slice(0, zip.size, 'application/x-tabula');
+  return { file: zip.slice(0, zip.size, 'application/x-tabula'), missing: missing.length };
 }
 
 export class OpenError extends Error {
@@ -108,7 +122,7 @@ export class OpenError extends Error {
 }
 
 /** Opens a file as a new board with its own ids, so it never writes over one already here. */
-export async function unpack(file: Blob): Promise<{ board: Board; images: StoredImage[]; sounds: StoredSound[] }> {
+export async function unpack(file: Blob): Promise<{ board: Board; images: StoredImage[]; sounds: StoredSound[]; missing: number }> {
   try {
     const entries = await unzip(file);
     const json = await entries.get('tabula.json')?.();
@@ -133,6 +147,7 @@ export async function unpack(file: Blob): Promise<{ board: Board; images: Stored
       names.set(meta.id, id);
       sounds.push({ meta: { ...meta, id }, blob: blob.slice(0, blob.size, meta.type) });
     }
+    for (const id of data.missing ?? []) names.set(id, newId());
     if ([...imagesOf(data.board), ...soundsOf(data.board)].some((id) => !names.has(id))) throw new OpenError('broken');
     const copy = copyBoard(data.board, data.board.title);
     const { material } = copy;
@@ -147,6 +162,7 @@ export async function unpack(file: Blob): Promise<{ board: Board; images: Stored
       },
       images,
       sounds,
+      missing: data.missing?.length ?? 0,
     };
   } catch (e) {
     throw e instanceof OpenError ? e : new OpenError('broken');

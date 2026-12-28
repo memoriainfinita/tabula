@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'preact/hooks';
 import { t } from '../i18n/index.ts';
+import { imagesOf, isKeptWhole } from '../model/file.ts';
 import { frameOf, GROUND_COLORS, groundColor, lineColor, lookOf, THEME_LOOK } from '../model/look.ts';
 import { setSize, smallestSize } from '../model/ops.ts';
 import { BUILTIN, FIXES, LINES, MAX_SIDE, THEMES, type Board, type Material, type Theme } from '../model/types.ts';
@@ -41,7 +42,8 @@ function ThemeMenu({ b }: { b: Board }) {
     try {
       const meta = await takeIn(file);
       await addMaterial(meta.id, meta.name);
-      put({ kind: 'own', image: meta.id, fit: 'cover' });
+      // It stays among the materials, but goes only on the board it was asked for.
+      if (board.value?.id === b.id) put({ kind: 'own', image: meta.id, fit: 'cover' });
     } catch (e) {
       say(isFull(e) ? t('fullPhotos', { n: 0 }) : t('notRead', { n: 1, names: file.name }), { stays: true });
     }
@@ -106,10 +108,12 @@ function Size({ b, id }: { b: Board; id: string }) {
 
 function ExportMenu({ b, close }: { b: Board; close: () => void }) {
   const [keep, setKeep] = useState(false);
+  const asTheyAre = b.pieces.some((p) => p.type === 'voice') || [...imagesOf(b)].some((id) => isKeptWhole(shown.value.get(id)?.meta.type ?? ''));
   return (
     <>
       <button type="button" class="row big" onClick={() => { close(); void exportFile(b, keep); }}>{t('exportFile')}<small>{t('exportFileNote')}</small></button>
       <label class="row check"><input type="checkbox" checked={keep} onChange={(e) => setKeep(e.currentTarget.checked)} />{t('keepPlace')}</label>
+      {!keep && asTheyAre && <p class="aside">{t('asTheyAre')}</p>}
       <button type="button" class="row big" onClick={() => { close(); void exportImage(b); }}>{t('exportImage')}<small>{t('exportImageNote')}</small></button>
     </>
   );

@@ -47,16 +47,18 @@ The first time, a sample board shows how it all works. It can be hung again from
 | Move the board | Drag the background | One finger on the background | It follows the piece |
 | Resize the board | Drag the frame | Drag the frame | *Size* |
 | Zoom | Wheel | Two fingers | Buttons on the shelf |
-| Draw | *Draw*, then drag | One finger; two move the board | D |
-| Choose several | Shift and drag, or Shift and click | | Ctrl+A |
+| Draw | *Draw*, then drag | One finger; two move the board | Not possible |
+| Choose several | Shift and drag, or Shift and click | Rest a finger on one, then touch the others or go round them; two fingers move the board | Ctrl+A, or *Choose several* and Enter on each |
 
-The full list of keys is in the app, under *About*. *Find* shows the board as a list, with what each piece is joined to; it is also the way to follow the threads with a screen reader.
+Drawing is the one thing the keyboard cannot do. The full list of keys is in the app, under *About*. *Find* shows the board as a list, with what each piece is joined to; it is also the way to follow the threads with a screen reader.
 
 ## Where boards are kept
 
-Only in your browser. If you clear the data of the site, they are gone, so export the ones you care about:
+Only in your browser. If you clear the data of the site, they are gone, so export the ones you care about. If the disk is full, a board with unsaved changes stays open until they are saved or you choose to leave without them.
 
-- **Tabula file** (`.tabula`), to keep a board or open it on another device. It is a ZIP with the photos, the voices and a `tabula.json`. The location and camera data of the photos are left out unless you ask for them
+There are two ways to export:
+
+- **Tabula file** (`.tabula`), to keep a board or open it on another device. It is a ZIP with the photos, the voices and a `tabula.json`. The location and camera data of the photos are left out unless you ask for them. Recordings and GIF, SVG and BMP pictures go in as they are, with whatever data they carry, and the app says so when the board has any. If a photo or recording is no longer in the browser, the rest of the board is exported and the app says how many are missing
 - **Picture**, a PNG of the whole board
 
 On iPhone and iPad, Safari deletes this data after a week without opening the page, unless Tabula is on the Home Screen.

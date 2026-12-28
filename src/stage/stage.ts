@@ -6,7 +6,7 @@ import { inkOnGround } from '../model/look.ts';
 import { clampToBoard, goAlong, NO_PULL, raise, stretch, takePull, together, updatePieces, withStuck, type Pull } from '../model/ops.ts';
 import type { Board, Piece, Stroke, Thread } from '../model/types.ts';
 import { drawThreads } from './threads.ts';
-import { board, byId, commit, drawing, editing, inks, linking, pickForThread, select, selectedIds, selectedPiece, selection, selectThread } from '../store/app.ts';
+import { board, byId, choosing, commit, drawing, editing, inks, linking, pickForThread, select, selectedIds, selectedPiece, selection, selectThread, toggle } from '../store/app.ts';
 import { fullUrl, sharp, shown } from '../store/images.ts';
 
 interface Swing { x: number; y: number; vx: number; vy: number }
@@ -42,6 +42,8 @@ export interface StageParts {
 }
 
 const MARGIN = 40;
+/** How long a finger rests on a piece to begin choosing several. */
+const REST = 450;
 /** What stands on the shelf rises this far over the view: seeing it all leaves it room. */
 const THINGS = 58;
 const MIN_ZOOM = 0.04;
@@ -67,7 +69,8 @@ export class Stage {
   private ctx!: CanvasRenderingContext2D;
   private readonly undoers: (() => void)[] = [];
   private gesture: Gesture | null = null;
-  private down: { at: Point; piece: Piece | null; shift: boolean; touch: boolean; moved: boolean } | null = null;
+  private down: { at: Point; piece: Piece | null; shift: boolean; touch: boolean; moved: boolean; rested?: boolean } | null = null;
+  private resting: ReturnType<typeof setTimeout> | undefined;
   private lastTap = { id: '', time: 0 };
   private dirty = true;
   private frame = 0;
@@ -104,6 +107,7 @@ export class Stage {
 
   destroy() {
     cancelAnimationFrame(this.frame);
+    clearTimeout(this.resting);
     clearTimeout(this.settle);
     this.undoers.forEach((f) => f());
   }
@@ -298,6 +302,7 @@ export class Stage {
     const at = this.local(e);
     this.p.view.setPointerCapture(e.pointerId);
     this.pointers.set(e.pointerId, at);
+    clearTimeout(this.resting);
     if (this.pointers.size === 2) {
       this.release(false);
       const [a, b] = [...this.pointers.values()];
@@ -330,14 +335,24 @@ export class Stage {
       }
       // A handle touched but not moved counts as touching the piece: on a small one they are too close to tell.
       this.down.piece = chosen;
-    } else if (sides && e.button === 0 && !linking.value) {
+    } else if (sides && e.button === 0 && !linking.value && !choosing.value) {
       this.gesture = { kind: 'frame', sides, from: world };
     } else if (e.button === 1 || !piece || linking.value) {
-      this.gesture = e.shiftKey && e.button === 0 && !linking.value ? { kind: 'mark', from: world, before: selectedIds.value } : { kind: 'pan' };
+      this.gesture = (e.shiftKey || choosing.value) && e.button === 0 && !linking.value ? { kind: 'mark', from: world, before: selectedIds.value } : { kind: 'pan' };
     } else {
       this.gesture = { kind: 'drag', from: world, pieces: [], moved: false };
+      if (this.down.touch && !choosing.value) this.resting = setTimeout(() => this.rest(), REST);
     }
     if (e.button === 1) e.preventDefault();
+  }
+
+  /** A finger that stays still on a piece begins to choose several, with that one. */
+  private rest() {
+    const d = this.down;
+    if (!d?.piece || d.moved) return;
+    d.rested = true;
+    choosing.value = true;
+    if (!selectedIds.value.has(d.piece.id)) select([d.piece.id]);
   }
 
   private onMove(e: PointerEvent) {
@@ -391,7 +406,7 @@ export class Stage {
       if (!g.moved) {
         g.moved = true;
         const piece = this.down?.piece;
-        if (piece && !selectedIds.value.has(piece.id)) select([piece.id]);
+        if (piece && !selectedIds.value.has(piece.id)) select(choosing.value ? [...selectedIds.value, piece.id] : [piece.id]);
         const ids = this.held(b);
         g.pieces = b.pieces.filter((p) => ids.has(p.id));
         for (const p of g.pieces) this.els.get(p.id)?.classList.add('held');
@@ -447,6 +462,7 @@ export class Stage {
       this.p.stroke.removeAttribute('d');
       if (b && keep) commit(drawOn(b, g.points, g.look, this.tall));
     }
+    if (g?.kind === 'mark' && !keep) select(g.before);
     if (g?.kind === 'drag') for (const p of g.pieces) this.els.get(p.id)?.classList.remove('held');
     if (g?.kind === 'frame') {
       const { pull } = this;
@@ -523,6 +539,7 @@ export class Stage {
 
   private onUp(e: PointerEvent) {
     if (!this.pointers.delete(e.pointerId)) return;
+    clearTimeout(this.resting);
     if (this.gesture?.kind === 'pinch') {
       // The finger that stays goes on moving the board.
       this.gesture = this.pointers.size === 1 ? { kind: 'pan' } : this.pointers.size ? this.gesture : null;
@@ -532,13 +549,14 @@ export class Stage {
     const d = this.down;
     this.down = null;
     this.release(true);
-    if (d && !d.moved && e.button === 0) this.tap(d);
+    if (d && !d.moved && !d.rested && e.button === 0) this.tap(d);
     // Two taps with something dragged in between are not a double one.
     else this.lastTap.id = '';
   }
 
   private onCancel(e: PointerEvent) {
     if (!this.pointers.delete(e.pointerId)) return;
+    clearTimeout(this.resting);
     this.down = null;
     this.release(false);
   }
@@ -549,6 +567,10 @@ export class Stage {
       if (piece) pickForThread(piece.id);
       return;
     }
+    if (choosing.value) {
+      if (piece) toggle(piece.id);
+      return;
+    }
     const thread = this.threadAt(this.toWorld(at), piece ? (touch ? 9 : 6) : touch ? 18 : 10);
     const twice = piece && this.lastTap.id === piece.id && performance.now() - this.lastTap.time < 400;
     this.lastTap = { id: piece?.id ?? '', time: performance.now() };
@@ -557,11 +579,8 @@ export class Stage {
       this.onEdit(piece);
     } else if (thread && !shift) selectThread(thread.id);
     else if (!piece) { if (!shift) selection.value = null; }
-    else if (shift) {
-      const ids = new Set(selectedIds.value);
-      if (!ids.delete(piece.id)) ids.add(piece.id);
-      select(ids);
-    } else {
+    else if (shift) toggle(piece.id);
+    else {
       select([piece.id]);
       this.els.get(piece.id)?.focus({ preventScroll: true });
     }
@@ -679,6 +698,8 @@ export class Stage {
     const move = `translate(${-cam.x * cam.z}px,${-cam.y * cam.z}px) scale(${cam.z})`;
     for (const layer of [this.p.board, this.p.pieces, this.p.over, this.p.light, this.p.grips]) layer.style.transform = move;
     for (const el of [this.p.grips, this.p.edges]) el.style.setProperty('--inv', String(1 / cam.z));
+    // On those chosen and no more: on all of them, each step of the zoom would restyle the whole board.
+    for (const id of selectedIds.value) this.els.get(id)?.style.setProperty('--inv', String(1 / cam.z));
     if (this.lamp) {
       const { left, top, right, bottom } = this.pull;
       const wide = b.w + left + right;

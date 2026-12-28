@@ -5,7 +5,7 @@ import { isDrawn } from '../model/geometry.ts';
 import { chalkOn, groundColor, isWritable, lineColor, lookOf } from '../model/look.ts';
 import type { Piece } from '../model/types.ts';
 import { Stage } from '../stage/stage.ts';
-import { announcement, board, commit, draw, drawing, duplicateSelected, editing, linking, pickForThread, redo, removeSelected, select, selectedIds, selectedPiece, selection, titleOf, undo } from '../store/app.ts';
+import { announcement, board, choosing, commit, draw, drawing, duplicateSelected, editing, linking, pickForThread, redo, removeSelected, select, selectedIds, selectedPiece, selection, titleOf, toggle, undo } from '../store/app.ts';
 import { stopRecording } from '../store/sounds.ts';
 import { cropping, filesIn, openFiles, placeFiles, placePhotos, placeText, stage, viewing } from './actions.ts';
 import { CropDialog } from './Crop.tsx';
@@ -46,6 +46,7 @@ function onKey(e: KeyboardEvent) {
   if (e.key === 'Escape') {
     if (drawing.value) draw(null);
     else if (linking.value) linking.value = null;
+    else if (choosing.value) choosing.value = false;
     else if (selection.value) selection.value = null;
     else outlineOpen.value = false;
     return;
@@ -67,11 +68,13 @@ function onKey(e: KeyboardEvent) {
   if (!p || ctrl) return;
   if (e.key === 'Enter' || e.key === ' ') {
     stop();
-    return linking.value ? pickForThread(p.id) : edit(p);
+    return linking.value ? pickForThread(p.id) : choosing.value ? toggle(p.id) : edit(p);
   }
+  // While choosing several, the piece joins the others instead of taking their place.
+  const take = () => { if (!selectedIds.value.has(p.id)) select(choosing.value ? [...selectedIds.value, p.id] : [p.id]); };
   if (e.key === 'ContextMenu' || (e.key === 'F10' && e.shiftKey) || key === 'm') {
     stop();
-    if (!selectedIds.value.has(p.id)) select([p.id]);
+    take();
     requestAnimationFrame(() => document.querySelector<HTMLElement>('.tools button, .tools input')?.focus());
     return;
   }
@@ -79,7 +82,7 @@ function onKey(e: KeyboardEvent) {
   const way = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key];
   if (!way) return;
   stop();
-  if (!selectedIds.value.has(p.id)) select([p.id]);
+  take();
   if (e.altKey) {
     return change((q) => {
       const w = Math.min(20000, Math.max(60, q.w + way[0] * 20));
@@ -256,6 +259,12 @@ export function BoardView() {
         <div class="hint" role="status">
           {t(linking.value.from ? 'pickSecond' : 'pickFirst')}
           <button type="button" onClick={() => { linking.value = null; }}>{t('cancel')}</button>
+        </div>
+      )}
+      {choosing.value && (
+        <div class="hint">
+          <span role="status">{selectedIds.value.size > 1 ? t('pieces', { n: selectedIds.value.size }) : t('pickPieces')}</span>
+          <button type="button" onClick={() => { choosing.value = false; }}>{t('done')}</button>
         </div>
       )}
       <Pencils />

@@ -1,3 +1,4 @@
+import { crc32 } from 'node:zlib';
 import { expect, type Locator, type Page } from '@playwright/test';
 
 export interface Picture { name: string; mimeType: string; buffer: Buffer }
@@ -43,6 +44,23 @@ function withExif(jpeg: Buffer, taken: string): Buffer {
   const head = Buffer.from([0xff, 0xe1, 0, 0]);
   head.writeUInt16BE(body.length + 2, 2);
   return Buffer.concat([jpeg.subarray(0, 2), head, body, jpeg.subarray(2)]);
+}
+
+/** The same JPEG with loose bytes between two parts of its head. Browsers skip them. */
+export function stray(p: Picture): Picture {
+  const after = 4 + p.buffer.readUInt16BE(4);
+  return { ...p, buffer: Buffer.concat([p.buffer.subarray(0, after), Buffer.from([0, 0, 0, 0]), p.buffer.subarray(after)]) };
+}
+
+/** A PNG of 300 by 200, and a mark in its metadata that says it goes on its side. */
+export async function turned(page: Page): Promise<Picture> {
+  const plain = await picture(page, 'girada.png', 300, 200);
+  const tiff = Buffer.from([0x4d, 0x4d, 0, 42, 0, 0, 0, 8, 0, 1, 0x01, 0x12, 0, 3, 0, 0, 0, 1, 0, 6, 0, 0, 0, 0, 0, 0]);
+  const chunk = Buffer.concat([Buffer.alloc(4), Buffer.from('eXIf'), tiff, Buffer.alloc(4)]);
+  chunk.writeUInt32BE(tiff.length, 0);
+  chunk.writeUInt32BE(crc32(chunk.subarray(4, -4)), chunk.length - 4);
+  // After the header, which is always 33 bytes with the signature.
+  return { ...plain, buffer: Buffer.concat([plain.buffer.subarray(0, 33), chunk, plain.buffer.subarray(33)]) };
 }
 
 export async function newBoard(page: Page) {

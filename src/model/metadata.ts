@@ -1,4 +1,5 @@
 // What cameras write inside a photo: read the date, and take everything else out of files that will be shared.
+import { isDay } from './types.ts';
 
 const ascii = (d: Uint8Array, at: number, n: number) => String.fromCharCode(...d.subarray(at, at + n));
 
@@ -15,7 +16,9 @@ function readTiff(d: Uint8Array): Exif {
   const u32 = (o: number) => (o + 4 <= d.length ? view.getUint32(o, little) : 0);
   const date = (entry: number) => {
     const m = /^(\d{4}):(\d{2}):(\d{2}) (\d{2}:\d{2}:\d{2})/.exec(ascii(d, u32(entry + 8), 19));
-    return m && m[1] !== '0000' ? `${m[1]}-${m[2]}-${m[3]}T${m[4]}` : undefined;
+    if (!m || m[1] === '0000') return undefined;
+    const day = `${m[1]}-${m[2]}-${m[3]}`;
+    return isDay(day) ? `${day}T${m[4]}` : undefined;
   };
   const walk = (ifd: number, visit: (tag: number, entry: number) => void) => {
     if (ifd < 8 || ifd + 2 > d.length) return;
@@ -87,11 +90,26 @@ export function readExif(d: Uint8Array): Exif {
   return { orientation: 1 };
 }
 
-/** An Exif block that says which way up the photo goes, and nothing else. */
-const orientationOnly = (o: number) => new Uint8Array([
-  0xff, 0xe1, 0, 34, 0x45, 0x78, 0x69, 0x66, 0, 0,
-  0x4d, 0x4d, 0, 42, 0, 0, 0, 8, 0, 1, 0x01, 0x12, 0, 3, 0, 0, 0, 1, 0, o, 0, 0, 0, 0, 0, 0,
-]);
+/** A TIFF block that says which way up the photo goes, and nothing else. */
+const orientationOnly = (o: number) => new Uint8Array([0x4d, 0x4d, 0, 42, 0, 0, 0, 8, 0, 1, 0x01, 0x12, 0, 3, 0, 0, 0, 1, 0, o, 0, 0, 0, 0, 0, 0]);
+/** What goes before it in a JPEG: the marker, the length and the name. */
+const APP1 = new Uint8Array([0xff, 0xe1, 0, 34, 0x45, 0x78, 0x69, 0x66, 0, 0]);
+const named = (name: string) => Uint8Array.from(name, (c) => c.charCodeAt(0));
+const uint32 = (n: number, little = false) => {
+  const d = new Uint8Array(4);
+  new DataView(d.buffer).setUint32(0, n, little);
+  return d;
+};
+
+/** The sum that closes each part of a PNG. */
+function crc(d: Uint8Array): number {
+  let c = 0xffffffff;
+  for (const byte of d) {
+    c ^= byte;
+    for (let i = 0; i < 8; i++) c = (c >>> 1) ^ (c & 1 ? 0xedb88320 : 0);
+  }
+  return ~c >>> 0;
+}
 
 function join(parts: Uint8Array[]): Uint8Array<ArrayBuffer> {
   const out = new Uint8Array(parts.reduce((n, p) => n + p.length, 0));
@@ -105,14 +123,17 @@ function join(parts: Uint8Array[]): Uint8Array<ArrayBuffer> {
 
 /**
  * The same picture without where, when, or with what it was taken. The pixels are not touched.
- * Returns null for formats it cannot clean this way.
+ * Returns null for formats it cannot clean this way, and for files whose parts do not follow one another: browsers
+ * put up with them, but what is left after the cleaning might not be a picture.
  */
 export function stripMetadata(d: Uint8Array): Uint8Array<ArrayBuffer> | null {
   if (isJpeg(d)) {
     const { orientation } = readExif(d);
     const parts = [d.subarray(0, 2)];
-    if (orientation > 1) parts.push(orientationOnly(orientation));
+    if (orientation > 1) parts.push(APP1, orientationOnly(orientation));
     let closed = false;
+    let scanned = false;
+    let end = 2;
     for (const s of segments(d)) {
       const app = s.marker >= 0xe0 && s.marker <= 0xef;
       // Kept: JFIF, the colour profile and Adobe's colour transform. What follows the end of the picture is
@@ -120,26 +141,42 @@ export function stripMetadata(d: Uint8Array): Uint8Array<ArrayBuffer> | null {
       const keep = !app || s.marker === 0xe0 || s.marker === 0xee || (s.marker === 0xe2 && ascii(d, s.start + 4, 11) === 'ICC_PROFILE');
       if (keep && s.marker !== 0xfe) parts.push(d.subarray(s.start, s.end));
       closed ||= s.marker === 0xd9;
+      scanned ||= s.marker === 0xda;
+      ({ end } = s);
     }
+    if (!scanned || (!closed && end < d.length)) return null;
     if (!closed) parts.push(new Uint8Array([0xff, 0xd9]));
     return join(parts);
   }
   if (isPng(d)) {
     const drop = new Set(['eXIf', 'tEXt', 'iTXt', 'zTXt', 'tIME']);
+    const { orientation } = readExif(d);
     const parts = [d.subarray(0, 8)];
     for (const c of chunks(d, false)) {
       if (!drop.has(c.name)) parts.push(d.subarray(c.start, c.end));
-      if (c.name === 'IEND') break;
+      if (c.name === 'IHDR' && orientation > 1) {
+        const block = join([named('eXIf'), orientationOnly(orientation)]);
+        parts.push(uint32(block.length - 4), block, uint32(crc(block)));
+      }
+      if (c.name === 'IEND') return join(parts);
     }
-    return join(parts);
+    return null;
   }
   if (isWebp(d)) {
+    const { orientation } = readExif(d);
     const parts: Uint8Array[] = [d.slice(0, 12)];
+    let seen = false;
     for (const c of chunks(d, true)) {
       if (c.name === 'EXIF' || c.name === 'XMP ') continue;
       const part = d.slice(c.start, c.end);
-      if (c.name === 'VP8X') part[8] &= ~0b1100;
+      if (c.name === 'VP8X') part[8] = (part[8] & ~0b1100) | (orientation > 1 ? 0b1000 : 0);
+      seen ||= ['VP8 ', 'VP8L', 'ANMF'].includes(c.name);
       parts.push(part);
+    }
+    if (!seen) return null;
+    if (orientation > 1) {
+      const block = orientationOnly(orientation);
+      parts.push(named('EXIF'), uint32(block.length, true), block);
     }
     const out = join(parts);
     if (out.length >= 12) new DataView(out.buffer).setUint32(4, out.length - 8, true);

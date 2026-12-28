@@ -7,9 +7,9 @@ import { addPieces, layOut, makeNote, makePhoto, makeVoice, updatePieces } from 
 import { safeLink, type Board, type Piece, type SoundMeta } from '../model/types.ts';
 import { bestScale, paint, toBlob } from '../stage/paint.ts';
 import type { Stage } from '../stage/stage.ts';
-import { board, boards, commit, hush, importBoard, loadBoards, markExported, savedVersion, say, select, titleOf } from '../store/app.ts';
+import { board, boards, changeBoard, commit, hush, importBoard, loadBoards, markExported, savedVersion, say, select, titleOf } from '../store/app.ts';
 import { db, isFull } from '../store/db.ts';
-import { decode, redraw, takeIn, takeInAll, thumbOf } from '../store/images.ts';
+import { measured, redraw, takeIn, takeInAll } from '../store/images.ts';
 import { looksLikeSound, takeSound } from '../store/sounds.ts';
 
 /** The stage of the open board, for whoever needs to place something on it. */
@@ -45,8 +45,12 @@ export async function filesIn(data: DataTransfer): Promise<{ files: File[]; fold
   return { files, folder: true };
 }
 
-export async function placePhotos(all: File[], at?: Point, folder = false) {
-  const b = board.value;
+const isOpen = (b: Board) => board.value?.id === b.id;
+/** Where to hang something on a board that may have been closed meanwhile. */
+const spotOn = (now: Board, at?: Point): Point => at ?? (isOpen(now) ? stage.current?.spot() : undefined) ?? { x: now.w / 2, y: now.h / 3 };
+
+/** `b`: the board they are for, which may be closed before they are ready. */
+export async function placePhotos(all: File[], at?: Point, folder = false, b = board.value) {
   if (!b) return;
   const files = all.filter(looksLikeImage);
   if (!files.length) return say(t('noImages'));
@@ -55,45 +59,59 @@ export async function placePhotos(all: File[], at?: Point, folder = false) {
   const { metas, failed, full } = await takeInAll(files, (i) => {
     if (files.length > 3) say(t('takingIn', { i, n: files.length }), { stays: true });
   });
-  const now = board.value;
-  if (now?.id !== b.id) return hush();
+  let away: string | undefined;
   if (metas.length) {
-    if (folder || metas.length > 3) {
-      const { board: next, ids } = layOut(now, metas);
-      commit(next);
-      select(ids);
-      requestAnimationFrame(() => stage.current?.fit());
-    } else {
-      const spot = at ?? stage.current?.spot() ?? { x: now.w / 2, y: now.h / 3 };
-      const pieces: Piece[] = [];
-      for (const m of metas) {
-        const p = makePhoto(now, { x: spot.x + pieces.length * 60, y: spot.y + pieces.length * 40 }, m, m.w > m.h ? 320 : 240);
-        pieces.push({ ...p, z: p.z + pieces.length });
-      }
-      commit(addPieces(now, pieces));
-      select(pieces.map((p) => p.id));
+    const many = folder || metas.length > 3;
+    let ids: Iterable<string> = [];
+    let left: Board | null;
+    try {
+      left = await changeBoard(b.id, (now) => {
+        if (many) {
+          const laid = layOut(now, metas);
+          ids = laid.ids;
+          return laid.board;
+        }
+        const spot = spotOn(now, at);
+        const pieces: Piece[] = metas.map((m, i) => {
+          const p = makePhoto(now, { x: spot.x + i * 60, y: spot.y + i * 40 }, m, m.w > m.h ? 320 : 240);
+          return { ...p, z: p.z + i };
+        });
+        ids = pieces.map((p) => p.id);
+        return addPieces(now, pieces);
+      });
+    } catch (e) {
+      return say(isFull(e) ? t('fullPhotos', { n: 0 }) : t('saveFailed'), { stays: true });
     }
+    // Deleted meanwhile.
+    if (!left) return hush();
+    if (isOpen(b)) {
+      select(ids);
+      if (many) requestAnimationFrame(() => stage.current?.fit());
+    } else away = titleOf(left);
   }
   if (full) say(t('fullPhotos', { n: metas.length }), { stays: true });
   else if (failed.length) say(t('notRead', { n: failed.length, names: failed.slice(0, 3).join(', ') + (failed.length > 3 ? '…' : '') }), { stays: true });
-  else say(t('placed', { n: metas.length }));
+  else say(away === undefined ? t('placed', { n: metas.length }) : t('addedTo', { name: away }));
 }
 
 /** Hangs recordings, one beside another. */
-export function hangSounds(metas: readonly SoundMeta[], at?: Point) {
-  const b = board.value;
+export async function hangSounds(metas: readonly SoundMeta[], at?: Point, b = board.value) {
   if (!b || !metas.length) return;
-  const spot = at ?? stage.current?.spot() ?? { x: b.w / 2, y: b.h / 3 };
-  const pieces = metas.map((m, i) => {
-    const p = makeVoice(b, { x: spot.x + i * 60, y: spot.y + i * 40 }, m, m.name.replace(/\.[^.]+$/, ''));
-    return { ...p, z: p.z + i };
+  let ids: string[] = [];
+  const left = await changeBoard(b.id, (now) => {
+    const spot = spotOn(now, at);
+    const pieces = metas.map((m, i) => {
+      const p = makeVoice(now, { x: spot.x + i * 60, y: spot.y + i * 40 }, m, m.name.replace(/\.[^.]+$/, ''));
+      return { ...p, z: p.z + i };
+    });
+    ids = pieces.map((p) => p.id);
+    return addPieces(now, pieces);
   });
-  commit(addPieces(b, pieces));
-  select(pieces.map((p) => p.id));
+  if (isOpen(b)) select(ids);
+  else if (left) say(t('addedTo', { name: titleOf(left) }));
 }
 
-export async function placeSounds(files: File[], at?: Point) {
-  const b = board.value;
+export async function placeSounds(files: File[], at?: Point, b = board.value) {
   if (!b) return;
   void navigator.storage?.persist?.();
   const metas: SoundMeta[] = [];
@@ -107,26 +125,31 @@ export async function placeSounds(files: File[], at?: Point) {
       failed.push(file.name);
     }
   }
-  if (board.value?.id !== b.id) return;
-  hangSounds(metas, at);
+  try {
+    await hangSounds(metas, at, b);
+  } catch (e) {
+    return say(t(isFull(e) ? 'fullSounds' : 'saveFailed'), { stays: true });
+  }
   if (full) say(t('fullSounds'), { stays: true });
   else if (failed.length) say(t('notPlayable', { n: failed.length, names: failed.slice(0, 3).join(', ') + (failed.length > 3 ? '…' : '') }), { stays: true });
 }
 
 /** Photos and recordings that arrive together, each to its place. */
 export async function placeFiles(files: File[], at?: Point, folder = false) {
+  const b = board.value;
   const sounds = files.filter(looksLikeSound);
-  if (sounds.length) await placeSounds(sounds, at);
+  if (sounds.length) await placeSounds(sounds, at, b);
   const rest = files.filter((f) => !looksLikeSound(f));
-  if (rest.length || !sounds.length) await placePhotos(rest, at, folder);
+  if (rest.length || !sounds.length) await placePhotos(rest, at, folder, b);
 }
 
 /** Puts a photo on the card of a person. */
 export async function putFace(id: string, file: File) {
+  const b = board.value;
+  if (!b) return;
   try {
     const meta = await takeIn(file);
-    const b = board.value;
-    if (b?.pieces.some((p) => p.id === id)) commit(updatePieces(b, new Set([id]), (p) => (p.type === 'person' ? { ...p, image: meta.id } : p)));
+    await changeBoard(b.id, (now) => updatePieces(now, new Set([id]), (p) => (p.type === 'person' ? { ...p, image: meta.id } : p)));
   } catch (e) {
     say(isFull(e) ? t('fullPhotos', { n: 0 }) : t('notRead', { n: 1, names: file.name }), { stays: true });
   }
@@ -146,24 +169,28 @@ export function placeText(text: string, at?: Point) {
 /** Opens Tabula files; gives back the last board opened. */
 export async function openFiles(files: File[]): Promise<string | null> {
   let last: string | null = null;
+  let lacks = 0;
   for (const file of files.filter(isBoardFile)) {
     try {
-      const { board: b, images, sounds } = await unpack(file);
+      const { board: b, images, sounds, missing } = await unpack(file);
       void navigator.storage?.persist?.();
       const d = await db();
       for (const { meta, blob } of images) {
-        const { img, done } = await decode(blob);
-        const thumb = await thumbOf(img, meta.type).finally(done);
-        await d.put('images', { id: meta.id, meta: { ...meta, w: img.naturalWidth, h: img.naturalHeight }, blob, ...(thumb && { thumb }) });
+        // One that cannot be seen does not keep the rest of the board from opening.
+        const seen = await measured(blob, meta.type).catch(() => null);
+        if (!seen) lacks++;
+        await d.put('images', { id: meta.id, meta: { ...meta, ...seen?.size }, blob, ...(seen?.thumb && { thumb: seen.thumb }) });
       }
       for (const { meta, blob } of sounds) await d.put('sounds', { id: meta.id, meta, blob });
       last = await importBoard(b);
+      lacks += missing;
     } catch (e) {
       say(isFull(e) ? t('fullPhotos', { n: 0 }) : t(e instanceof OpenError && e.reason === 'newer' ? 'fileNewer' : 'fileBroken'), { stays: true });
       return last;
     }
   }
   if (!last && files.length) say(t('fileBroken'));
+  if (lacks) say(t('fileLacks', { n: lacks }), { stays: true });
   return last;
 }
 
@@ -179,12 +206,15 @@ function download(blob: Blob, name: string) {
 // Characters some systems do not allow in a name.
 const fileName = (b: Board, ext: string) => `${titleOf(b).replace(/[\\/:*?"<>|\p{Cc}\s]+/gu, ' ').trim().slice(0, 100) || 'tabula'}.${ext}`;
 
-async function out(b: Board, ext: string, make: () => Promise<Blob>) {
+/** `make` also says how many pictures and recordings it had to leave out. */
+async function out(b: Board, ext: string, make: () => Promise<{ file: Blob; missing: number }>) {
   say(t('working'), { stays: true });
   try {
     const name = fileName(b, ext);
-    download(await make(), name);
-    say(t('exported', { name }));
+    const { file, missing } = await make();
+    download(file, name);
+    if (missing) say(t('exportedWithout', { name, n: missing }), { stays: true });
+    else say(t('exported', { name }));
     return true;
   } catch {
     say(t('exportFailed'), { stays: true });
@@ -200,4 +230,4 @@ export async function exportFile(b: Board, keepMetadata: boolean) {
   if (boards.value) await loadBoards();
 }
 
-export const exportImage = (b: Board) => out(b, 'png', async () => toBlob(await paint(b, bestScale(b)), 'image/png'));
+export const exportImage = (b: Board) => out(b, 'png', async () => ({ file: await toBlob(await paint(b, bestScale(b)), 'image/png'), missing: 0 }));

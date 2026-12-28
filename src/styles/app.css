@@ -111,6 +111,7 @@ a { color: inherit; }
 .row.big { flex-direction: column; align-items: flex-start; gap: 0; }
 .row small, .field small { color: var(--dim); font-size: 13px; }
 .field small.bad { color: var(--bad); }
+.panel .aside { margin: 0; padding: 0 10px 6px; max-width: 34ch; color: var(--dim); font-size: 13px; }
 .field { display: grid; gap: 4px; padding: 6px 10px; }
 .choice { border: 0; margin: 0; padding: 6px 10px; }
 .choice legend { padding: 0; margin-bottom: 4px; }
@@ -141,9 +142,9 @@ dialog::backdrop { background: rgb(0 0 0 / .6); }
 kbd { font: inherit; padding: 1px 7px; background: var(--field); border-radius: 4px; }
 .toast-area { position: fixed; z-index: 40; left: 0; right: 0; bottom: calc(var(--tray) + 14px); display: grid; justify-items: center; padding: 0 10px; pointer-events: none; }
 /* A slip of its own: it says the same in any room */
-.toast { display: flex; align-items: center; gap: 8px; max-width: 640px; padding: 5px 6px 5px 16px; min-height: 44px; background: #0f1617; color: #eef1ec; border-radius: 8px; box-shadow: 0 8px 24px rgb(0 0 0 / .5), 0 0 0 1px #4c5f62; pointer-events: auto; overflow-wrap: anywhere; }
-.toast span { padding: 6px 10px 6px 0; }
-.toast button { min-height: 38px; min-width: 38px; padding: 0 12px; color: var(--mark); font-weight: 600; }
+.toast { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 8px; max-width: 640px; padding: 5px 6px 5px 16px; min-height: 44px; background: #0f1617; color: #eef1ec; border-radius: 8px; box-shadow: 0 8px 24px rgb(0 0 0 / .5), 0 0 0 1px #4c5f62; pointer-events: auto; overflow-wrap: anywhere; }
+.toast span { flex: 1 1 auto; padding: 6px 10px 6px 0; }
+.toast button { white-space: nowrap; min-height: 38px; min-width: 38px; padding: 0 12px; color: var(--mark); font-weight: 600; }
 
 /* The wall: always the same room, whatever the boards are made of */
 .wall { min-height: 100vh; padding: 0 clamp(12px, 4vw, 70px) 60px; background: radial-gradient(ellipse 80% 75% at 50% 25%, #4a5d5f, #263133) fixed; }
@@ -281,7 +282,7 @@ span.plate { display: block; margin-inline: auto; }
 
 .piece { position: absolute; left: 0; top: 0; color: #26231f; cursor: grab; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; box-shadow: 0 1px 2px rgb(0 0 0 / .35), 0 9px 14px -4px rgb(0 0 0 / .42); }
 .piece:focus { outline: none; }
-.piece.chosen, .piece:focus-visible { outline: calc(3px * var(--inv, 1)) solid var(--mark); outline-offset: 3px; }
+.piece.chosen, .piece:focus-visible { outline: calc(3px * var(--inv, 1)) solid var(--mark); outline-offset: calc(2px * var(--inv, 1)); }
 .piece.from { outline: 5px dashed #d3222a; outline-offset: 4px; }
 .piece.held { box-shadow: 0 2px 4px rgb(0 0 0 / .3), 0 22px 26px -6px rgb(0 0 0 / .45); }
 .words, .write { white-space: pre-wrap; overflow-wrap: anywhere; min-height: 1lh; }

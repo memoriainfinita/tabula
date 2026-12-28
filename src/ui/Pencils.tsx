@@ -2,7 +2,7 @@
 import { useEffect, useState } from 'preact/hooks';
 import { formatLength, t } from '../i18n/index.ts';
 import { HIGHLIGHTS, INKS, type Nib } from '../model/ink.ts';
-import { draw, drawing, inks, say, type Pencil } from '../store/app.ts';
+import { board, draw, drawing, inks, say, type Pencil } from '../store/app.ts';
 import { recording, stopRecording } from '../store/sounds.ts';
 import { hangSounds } from './actions.ts';
 import { Palette } from './common.tsx';
@@ -40,8 +40,9 @@ export function Recorder() {
   if (from === null) return null;
   const end = async (wanted: boolean) => {
     try {
+      const b = board.value;
       const sound = await stopRecording(wanted);
-      if (sound) hangSounds([sound]);
+      if (sound) await hangSounds([sound], undefined, b);
     } catch {
       say(t('recordFailed'), { stays: true });
     }

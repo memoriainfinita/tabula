@@ -1,7 +1,7 @@
 # Tabula: PRD
 
 Nombre: Tabula. Libre entre los repos de `memoriainfinita`; no comprobado frente a otras aplicaciones.
-Estado: draft. App programada según `design.md`.
+Estado: publicada en `https://memoriainfinita.github.io/tabula/`. App programada según `design.md`.
 
 ## Qué es
 
@@ -113,7 +113,7 @@ Material, no de diagrama:
 
 - Sin cuentas ni telemetría
 - Los tableros se quedan en el equipo del usuario
-- Uso completo con teclado y con lector de pantalla
+- Uso con teclado y con lector de pantalla. Límite: dibujar a mano pide ratón, lápiz o dedo
 - Varios idiomas desde el principio: español e inglés, con los textos separados para añadir otros
 - Licencia GPL-3.0
 - Las fotos no se guardan en `localStorage`: una imagen de 6 MB superaba su límite y dejaba en blanco la versión anterior

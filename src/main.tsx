@@ -6,7 +6,7 @@ import './styles/app.css';
 import { signal } from '@preact/signals';
 import { render } from 'preact';
 import { t } from './i18n/index.ts';
-import { board, closeBoard, editing, flush, hush, openBoard, say, tidy, titleOf, toast } from './store/app.ts';
+import { board, closeBoard, editing, flush, hush, inLine, onlyHere, openBoard, say, tidy, titleOf, toast } from './store/app.ts';
 import { db, held } from './store/db.ts';
 import { firstExample } from './store/example.ts';
 import { BoardView } from './ui/BoardView.tsx';
@@ -21,7 +21,7 @@ function Toast() {
       {now && (
         <div class="toast">
           <span>{now.text}</span>
-          {now.action && <button type="button" onClick={() => { const { run } = now.action!; hush(); run(); }}>{now.action.label}</button>}
+          {[now.action, now.other].map((a) => a && <button type="button" key={a.label} onClick={() => { hush(); a.run(); }}>{a.label}</button>)}
           {now.stays && <button type="button" aria-label={t('close')} onClick={hush}>×</button>}
         </div>
       )}
@@ -42,18 +42,31 @@ function App() {
 }
 
 let turn = 0;
-async function route() {
+async function route(letGo = false) {
   const mine = ++turn;
-  const id = /^#\/([\w-]+)$/.exec(location.hash)?.[1];
+  const wanted = () => mine === turn;
   editing.value = null;
   // The text being written goes to the board as its box disappears.
   await new Promise(requestAnimationFrame);
-  if (id && id === board.value?.id) return;
-  await closeBoard();
-  const opened = id ? await openBoard(id) : false;
-  if (mine !== turn) return;
-  if (id && !opened) history.replaceState(null, '', '#/');
-  state.value = opened ? 'board' : 'wall';
+  await inLine(async () => {
+    if (!wanted()) return;
+    const { hash } = location;
+    const id = /^#\/([\w-]+)$/.exec(hash)?.[1];
+    if (id && id === board.value?.id) return;
+    if (!(await closeBoard(letGo))) {
+      history.replaceState(null, '', `#/${board.value!.id}`);
+      const leave = () => {
+        history.replaceState(null, '', hash || '#/');
+        void route(true);
+      };
+      say(t('stayToSave'), { stays: true, action: { label: t('retry'), run: () => void flush() }, other: { label: t('leaveUnsaved'), run: leave } });
+      return;
+    }
+    const opened = id ? await openBoard(id, wanted) : false;
+    if (!wanted()) return;
+    if (id && !opened) history.replaceState(null, '', '#/');
+    state.value = opened ? 'board' : 'wall';
+  });
 }
 
 // Leaving the page or the phone going to sleep: what is being written is kept too.
@@ -63,6 +76,7 @@ document.addEventListener('visibilitychange', () => {
   setTimeout(() => void flush());
 });
 addEventListener('pagehide', () => void flush());
+addEventListener('beforeunload', (e) => { if (onlyHere()) e.preventDefault(); });
 
 async function start() {
   render(<App />, document.getElementById('app')!);
@@ -94,6 +108,6 @@ if (import.meta.env.PROD && 'serviceWorker' in navigator) {
   });
   const had = navigator.serviceWorker.controller !== null;
   navigator.serviceWorker.addEventListener('controllerchange', () => {
-    if (had) void flush().then(() => location.reload());
+    if (had) void flush().then((kept) => { if (kept) location.reload(); });
   });
 }

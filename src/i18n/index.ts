@@ -50,6 +50,7 @@ export function t(key: Key, vars?: Vars): string {
 export const formatDate = (value: string | number, long = false): string => {
   // A bare day is read as local noon, so no time zone moves it to the day before.
   const d = typeof value === 'string' ? new Date(`${value.slice(0, 10)}T12:00:00`) : new Date(value);
+  if (Number.isNaN(d.getTime())) return '';
   return new Intl.DateTimeFormat(lang.value, long ? { dateStyle: 'long' } : { day: 'numeric', month: 'short', year: 'numeric' }).format(d);
 };
 

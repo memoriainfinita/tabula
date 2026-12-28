@@ -6,7 +6,7 @@ import { INKS, withInk } from '../model/ink.ts';
 import { lineColors, lookOf } from '../model/look.ts';
 import { goAlong, lower, NOTE_COLORS, raise, updatePieces, updateThread, withStuck, ZONE_COLORS } from '../model/ops.ts';
 import { isStuck, safeLink, type Line, type Piece, type Thread } from '../model/types.ts';
-import { board, byId, commit, draw, drawing, duplicateSelected, editing, linking, removeSelected, selectedIds, selectedThread, selection, startLink } from '../store/app.ts';
+import { board, byId, choosing, commit, draw, drawing, duplicateSelected, editing, linking, removeSelected, selectedIds, selectedThread, selection, startLink } from '../store/app.ts';
 import { cropping, putFace, stage, viewing } from './actions.ts';
 import { Choice, Menu, Palette } from './common.tsx';
 import { nameOf } from './Pieces.tsx';
@@ -103,6 +103,7 @@ function More({ pieces, close }: { pieces: Piece[]; close: () => void }) {
           />
         </>
       )}
+      {!choosing.value && <button type="button" class="row" onClick={and(() => { choosing.value = true; })}>{t('chooseSeveral')}</button>}
       <button type="button" class="row" onClick={order(raise)}>{t('toFront')}</button>
       <button type="button" class="row" onClick={order(lower)}>{t('toBack')}</button>
       <button type="button" class="row" onClick={and(duplicateSelected)}>{t('duplicate')}</button>
@@ -166,7 +167,7 @@ export function Tools() {
           <Menu up label={t('stroke')}>{() => <Strand thread={thread} />}</Menu>
         </>
       )}
-      {pieces.length > 1 && <span class="count">{t('pieces', { n: pieces.length })}</span>}
+      {pieces.length > 1 && !choosing.value && <span class="count">{t('pieces', { n: pieces.length })}</span>}
       {colored.length > 0 && (
         <Menu up class="dot" name={t('color')} label={<i style={{ background: colored[0].color }} />}>
           {() => <Palette colors={colorsFor(colored[0])} value={colored[0].color} onPick={recolor} />}

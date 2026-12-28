@@ -6,7 +6,7 @@ import { boundsOf, isDrawn } from '../model/geometry.ts';
 import { INKS } from '../model/ink.ts';
 import { addPieces, makeClip, makeList, makeNote, makePerson, makeSheet, makeStamp, makeSticker, makeSwatch, makeZone } from '../model/ops.ts';
 import { isStuck, SHAPES, type Board, type Piece, type Shape } from '../model/types.ts';
-import { board, canRedo, canUndo, commit, draw, drawing, linking, redo, say, select, selectedIds, selectedPiece, startLink, undo } from '../store/app.ts';
+import { board, canRedo, canUndo, choosing, commit, draw, drawing, linking, redo, say, select, selectedIds, selectedPiece, startLink, undo } from '../store/app.ts';
 import { canRecord, record } from '../store/sounds.ts';
 import { placePhotos, placeSounds, stage } from './actions.ts';
 import { edit } from './BoardView.tsx';
@@ -33,6 +33,7 @@ function add(make: (b: Board, at: { x: number; y: number }) => Piece) {
   drawing.value = null;
   commit(addPieces(b, [p]));
   linking.value = null;
+  choosing.value = false;
   if (p.type === 'swatch' || p.type === 'sticker' || (p.type === 'stamp' && p.text)) select([p.id]);
   else if (p.type === 'sheet' && (p.paper === 'napkin' || p.paper === 'plain')) {
     // What these are for: the hand finds the pencil ready.

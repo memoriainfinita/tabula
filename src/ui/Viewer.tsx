@@ -40,7 +40,8 @@ export function Viewer({ id }: { id: string }) {
   const c = p.crop ?? { x: 0, y: 0, w: 1, h: 1 };
   const ratio = (c.w * p.ratio) / c.h;
   const when = p.date ?? s?.meta.taken;
-  const w = Math.min(room.w - 24, (room.h - (p.text || when ? 150 : 100)) * ratio);
+  const day = when && formatDate(when, true);
+  const w = Math.min(room.w - 24, (room.h - (p.text || day ? 150 : 100)) * ratio);
   return (
     <Dialog
       outer={box}
@@ -68,7 +69,7 @@ export function Viewer({ id }: { id: string }) {
           <div class="picture" style={{ width: `${Math.max(60, w)}px`, aspectRatio: String(ratio) }}>
             {s && <img src={s.full ?? s.thumb} alt={p.alt || p.text || s.meta.name} draggable={false} style={{ width: `${100 / c.w}%`, height: `${100 / c.h}%`, left: `${(-100 * c.x) / c.w}%`, top: `${(-100 * c.y) / c.h}%` }} />}
           </div>
-          {(p.text || when) && <figcaption>{p.text}{when && <time dateTime={when}>{formatDate(when, true)}</time>}</figcaption>}
+          {(p.text || day) && <figcaption>{p.text}{day && <time dateTime={when}>{day}</time>}</figcaption>}
         </figure>
       </div>
       <div class="bar">

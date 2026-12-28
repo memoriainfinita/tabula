@@ -257,6 +257,30 @@ test('everything can be done with the keyboard', async ({ page }) => {
   expect((await saved(page)).pieces).toHaveLength(1);
 });
 
+test('several are chosen with the keyboard', async ({ page }) => {
+  await newBoard(page);
+  await note(page, 'uno', 300, 250);
+  await note(page, 'dos', 600, 250);
+  await note(page, 'tres', 900, 250);
+  const n = page.locator('.piece');
+  await n.nth(0).focus();
+  await page.keyboard.press('m');
+  await expect(page.locator('.tools :focus')).toHaveCount(1);
+  await tool(page, 'Más').press('Enter');
+  await page.getByRole('button', { name: 'Elegir varias' }).press('Enter');
+  await n.nth(1).focus();
+  await expect(page.locator('.piece.chosen')).toHaveText(['uno']);
+  await n.nth(2).focus();
+  await page.keyboard.press('Enter');
+  await expect(page.locator('.piece.chosen')).toHaveText(['uno', 'tres']);
+  const before = (await saved(page)).pieces.map((p) => p.x as number);
+  await page.keyboard.press('ArrowRight');
+  expect((await saved(page)).pieces.map((p, i) => Math.round((p.x as number) - before[i]))).toEqual([10, 0, 10]);
+  await page.keyboard.press('Escape');
+  await expect(page.locator('.hint')).toHaveCount(0);
+  await expect(page.locator('.piece.chosen')).toHaveCount(2);
+});
+
 test('what is being written is kept if the page goes away, and undoes at once', async ({ page }) => {
   await newBoard(page);
   await press(page, 'Nota');

@@ -5,7 +5,7 @@ import { formatDate, lang, LANGS, setLang, t, type Lang } from '../i18n/index.ts
 import { THEME_LOOK } from '../model/look.ts';
 import { matches, wordsOf } from '../model/ops.ts';
 import { paint, toBlob } from '../stage/paint.ts';
-import { boards, createBoard, duplicateBoard, lastLook, loadBoards, renameBoard, saveThumb, titleOf, trashBoard } from '../store/app.ts';
+import { boards, createBoard, duplicateBoard, hangNew, lastLook, loadBoards, renameBoard, saveThumb, titleOf, trashBoard } from '../store/app.ts';
 import type { BoardRecord } from '../store/db.ts';
 import { hangExample, isUntouched, translateExample } from '../store/example.ts';
 import { filesIn, openFiles } from './actions.ts';
@@ -56,7 +56,7 @@ function Card({ r }: { r: BoardRecord }) {
     if (!naming.value) return;
     naming.value = false;
     const title = field.current?.value.trim() ?? '';
-    if (title !== r.board.title) void renameBoard(r, title);
+    if (title !== r.board.title) void renameBoard(r.id, title);
   };
   return (
     <li class="card">
@@ -69,7 +69,7 @@ function Card({ r }: { r: BoardRecord }) {
           {(close) => (
             <>
               <button type="button" class="row" onClick={() => { close(); naming.value = true; }}>{t('rename')}</button>
-              <button type="button" class="row" onClick={() => { close(); void duplicateBoard(r); }}>{t('duplicate')}</button>
+              <button type="button" class="row" onClick={() => { close(); void duplicateBoard(r.id); }}>{t('duplicate')}</button>
               <button type="button" class="row" onClick={() => { close(); void trashBoard(r); }}>{t('delete')}</button>
             </>
           )}
@@ -84,7 +84,7 @@ function NewCard() {
   const look = lastLook() ?? THEME_LOOK.detective;
   return (
     <li class="card new">
-      <button type="button" class="hung" onClick={() => void createBoard().then(go)}>
+      <button type="button" class="hung" onClick={() => void hangNew(createBoard)}>
         <span class="hanging">
           <Cord />
           <span class="fresh" style={{ ...useGround(look.material, 110), ...frameVars(look) }}>
@@ -113,7 +113,7 @@ function About({ onClose }: { onClose: () => void }) {
       <p><a href={REPO} target="_blank" rel="noopener noreferrer">{t('sourceCode')}</a> · {t('version', { v: __APP_VERSION__ })}</p>
       <div class="ends">
         <button type="button" class="main" onClick={onClose}>{t('close')}</button>
-        <button type="button" onClick={() => void hangExample().then(go)}>{t('openExample')}</button>
+        <button type="button" onClick={() => void hangNew(hangExample)}>{t('openExample')}</button>
       </div>
     </Dialog>
   );

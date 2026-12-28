@@ -12,7 +12,8 @@ import { hushSound } from './sounds.ts';
 
 // ---- Messages
 
-export interface Toast { text: string; action?: { label: string; run(): void }; stays?: boolean }
+interface ToastAction { label: string; run(): void }
+export interface Toast { text: string; action?: ToastAction; other?: ToastAction; stays?: boolean }
 export const toast = signal<Toast | null>(null);
 let toastTimer: ReturnType<typeof setTimeout> | undefined;
 export function say(text: string, more: Omit<Toast, 'text'> = {}) {
@@ -31,6 +32,8 @@ export const selection = signal<Selection>(null);
 export const editing = signal<string | null>(null);
 /** Joining two pieces: `from` is the first one, once chosen. */
 export const linking = signal<{ from: string | null } | null>(null);
+/** Choosing several pieces: each touch adds one or takes it out. */
+export const choosing = signal(false);
 /** Drawing by hand: what is in it, or none. Each pencil remembers its colour. */
 export type Pencil = Nib | 'rubber';
 export const drawing = signal<Pencil | null>(null);
@@ -47,6 +50,8 @@ export function startLink(from: string | null) {
   drawing.value = null;
   linking.value = { from };
 }
+// Any other thing to do puts an end to choosing.
+effect(() => { if (!board.value || drawing.value || linking.value || editing.value !== null || selection.value?.kind === 'thread') choosing.value = false; });
 const past = signal<Board[]>([]);
 const future = signal<Board[]>([]);
 export const canUndo = computed(() => past.value.length > 0);
@@ -110,6 +115,12 @@ export const select = (ids: Iterable<string>) => {
   const set = new Set(ids);
   selection.value = set.size ? { kind: 'pieces', ids: set } : null;
 };
+/** Adds a piece to those chosen, or takes it out. */
+export function toggle(id: string) {
+  const ids = new Set(selectedIds.value);
+  if (!ids.delete(id)) ids.add(id);
+  select(ids);
+}
 export const selectThread = (id: string) => { selection.value = { kind: 'thread', id }; };
 
 export function removeSelected() {
@@ -119,6 +130,7 @@ export function removeSelected() {
   editing.value = null;
   if (s.kind === 'thread') commit(cutThread(b, s.id));
   else commit(removePieces(b, withStuck(b, s.ids)));
+  choosing.value = false;
   announce(s.kind === 'thread' ? t('threadCut') : t('removed', { n: s.ids.size }));
   selection.value = null;
 }
@@ -155,10 +167,24 @@ export function pickForThread(id: string) {
 export const unsaved = signal(false);
 let record: BoardRecord | null = null;
 let saveTimer: ReturnType<typeof setTimeout> | undefined;
-let saving: Promise<void> = Promise.resolve();
+let saving: Promise<boolean> = Promise.resolve(true);
+let failed = false;
+/** The last changes were refused by the disk, and are only here. */
+export const onlyHere = () => failed && unsaved.value;
+type News = { saved: string } | { trashed: string };
 const others = typeof BroadcastChannel === 'undefined' ? null : new BroadcastChannel('tabula');
+const tell = (news: News) => others?.postMessage(news);
 
-export function flush(): Promise<void> {
+let line: Promise<unknown> = Promise.resolve();
+/** One at a time: opening, closing and changing a board that is not open would step on each other. */
+export function inLine<T>(job: () => Promise<T>): Promise<T> {
+  const mine = line.then(job);
+  line = mine.catch(() => {});
+  return mine;
+}
+
+/** Saves the open board. Says whether all of it is on disk. */
+export function flush(): Promise<boolean> {
   clearTimeout(saveTimer);
   const now = board.value;
   if (!record || !now || record.board === now) return saving;
@@ -172,13 +198,19 @@ export function flush(): Promise<void> {
       const old = await tx.store.get(next.id);
       const fresh = { ...old, ...next };
       if (old?.exported) fresh.exported = old.exported;
+      // Deleted in another tab, and worked on here since: it is wanted.
+      delete fresh.trashed;
       await tx.store.put(fresh);
       await tx.done;
+      failed = false;
       if (board.value === now) unsaved.value = false;
-      others?.postMessage({ saved: next.id });
+      tell({ saved: next.id });
+      return true;
     } catch (e) {
+      failed = true;
       if (record === next) record = { ...next, board: { ...now } };
       say(isFull(e) ? t('fullBoard') : t('saveFailed'), { stays: true, action: { label: t('retry'), run: () => void flush() } });
+      return false;
     }
   });
   return saving;
@@ -192,38 +224,81 @@ effect(() => {
   saveTimer = setTimeout(() => void flush(), 400);
 });
 
-export async function openBoard(id: string): Promise<boolean> {
-  await flush();
-  const found = await (await db()).get('boards', id);
-  if (!found || found.trashed) return false;
+function put(found: BoardRecord) {
   record = found;
   past.value = [];
   future.value = [];
   lastKey = '';
   selection.value = editing.value = linking.value = drawing.value = null;
-  unsaved.value = false;
-  await show(imagesOf(found.board));
+  unsaved.value = failed = false;
   board.value = found.board;
+}
+
+/** Opens a board, with none open. `wanted`: whether it still is, once its pictures are ready. */
+export async function openBoard(id: string, wanted: () => boolean): Promise<boolean> {
+  const found = await (await db()).get('boards', id);
+  if (!found || found.trashed) return false;
+  await show(imagesOf(found.board));
+  if (!wanted()) {
+    forgetAll();
+    return false;
+  }
+  put(found);
   return true;
 }
 
-export async function closeBoard() {
-  if (!board.value) return;
-  await flush();
+/** Saves and closes. If it cannot be saved it stays open, unless told to let the changes go. */
+export async function closeBoard(letGo = false): Promise<boolean> {
+  if (!board.value) return true;
+  let kept: boolean;
+  // Again if something changed while it was being saved.
+  do {
+    kept = await flush();
+    if (!kept && !letGo) return false;
+  } while (kept && record?.board !== board.value);
+  // What it says about trying again is no longer true.
+  if (!kept) hush();
   board.value = record = null;
+  unsaved.value = failed = false;
   selection.value = editing.value = linking.value = drawing.value = null;
   past.value = [];
   future.value = [];
   forgetAll();
   hushSound();
+  return true;
 }
 
-// Another tab saved the board that is open here: show its version, unless there are changes here too.
-others?.addEventListener('message', (e: MessageEvent<{ saved?: string }>) => {
-  if (!board.value || e.data.saved !== board.value.id) return;
-  if (unsaved.value || editing.value) say(t('otherTab'), { stays: true });
-  else void openBoard(board.value.id);
+/** Another tab saved the board that is open here: show its version, unless there are changes here too. */
+async function catchUp(id: string) {
+  const busy = () => unsaved.value || editing.value !== null;
+  const found = busy() ? undefined : await (await db()).get('boards', id);
+  if (found) await show(imagesOf(found.board));
+  if (board.value?.id !== id) return;
+  if (busy()) say(t('otherTab'), { stays: true });
+  else if (found && !found.trashed) put(found);
+}
+
+let gone: Toast | null = null;
+let stale = false;
+/** The wall is drawn again when another tab changes a board, but not while nobody sees it. */
+function catchUpWall() {
+  stale = document.hidden;
+  if (!stale && !board.value && boards.value) void loadBoards();
+}
+others?.addEventListener('message', ({ data }: MessageEvent<News>) => {
+  const id = board.value?.id;
+  if ('trashed' in data) {
+    if (data.trashed === id) {
+      say(t('goneElsewhere'), { stays: true });
+      gone = toast.value;
+    }
+  } else if (data.saved === id) {
+    if (gone && toast.value === gone) hush();
+    void catchUp(id);
+  }
+  catchUpWall();
 });
+if (typeof document !== 'undefined') document.addEventListener('visibilitychange', () => { if (stale) catchUpWall(); });
 
 // ---- All boards
 
@@ -241,6 +316,7 @@ export async function loadMaterials() {
 async function add(b: Board): Promise<string> {
   const now = Date.now();
   await (await db()).put('boards', { id: b.id, board: b, created: now, modified: now });
+  tell({ saved: b.id });
   await loadBoards();
   return b.id;
 }
@@ -273,28 +349,84 @@ export const importBoard = (b: Board) => add(b);
 
 export const titleOf = (b: Board): string => b.title.trim() || t('untitled');
 
-export async function duplicateBoard(r: BoardRecord) {
-  await add(copyBoard(r.board, t('copyOf', { name: titleOf(r.board) })));
+const noNew = (e: unknown) => say(t(isFull(e) ? 'fullNew' : 'newFailed'), { stays: true });
+/** Makes a board and goes to it, or says why not. */
+export async function hangNew(make: () => Promise<string>) {
+  try {
+    location.hash = `#/${await make()}`;
+  } catch (e) {
+    noNew(e);
+  }
 }
 
-async function patch(id: string, change: Partial<BoardRecord>) {
+export async function duplicateBoard(id: string) {
+  try {
+    // As it is now: another tab may have changed it since the wall was drawn.
+    const r = await (await db()).get('boards', id);
+    if (r) await add(copyBoard(r.board, t('copyOf', { name: titleOf(r.board) })));
+  } catch (e) {
+    noNew(e);
+  }
+}
+
+type Change = Partial<BoardRecord> | ((now: BoardRecord) => Partial<BoardRecord>);
+/** Changes what is on disk, from what is there now. Gives it back as it is left, or nothing if there is no such board. */
+async function patch(id: string, change: Change): Promise<BoardRecord | undefined> {
   const d = await db();
   const tx = d.transaction('boards', 'readwrite');
   const r = await tx.store.get(id);
-  if (r) await tx.store.put({ ...r, ...change });
+  const next = r && { ...r, ...(typeof change === 'function' ? change(r) : change) };
+  if (next) await tx.store.put(next);
   await tx.done;
+  return next;
 }
 
-export async function renameBoard(r: BoardRecord, title: string) {
-  await patch(r.id, { board: { ...r.board, title }, modified: Date.now() });
+/** Changes a board from the wall. */
+async function patchFromWall(id: string, change: Change, news: News = { saved: id }): Promise<boolean> {
+  try {
+    await patch(id, change);
+  } catch (e) {
+    say(t(isFull(e) ? 'fullBoard' : 'saveFailed'), { stays: true });
+    return false;
+  }
+  tell(news);
   await loadBoards();
+  return true;
 }
 
+export const renameBoard = (id: string, title: string) => patchFromWall(id, (r) => ({ board: { ...r.board, title }, modified: Date.now() }));
+
+/** Those that the message on screen can bring back. */
+let bin: { ids: string[]; toast: Toast | null } = { ids: [], toast: null };
 export async function trashBoard(r: BoardRecord) {
-  await patch(r.id, { trashed: Date.now() });
-  await loadBoards();
-  say(t('boardDeleted', { name: titleOf(r.board) }), {
-    action: { label: t('undo'), run: () => void patch(r.id, { trashed: undefined }).then(loadBoards) },
+  if (!(await patchFromWall(r.id, { trashed: Date.now() }, { trashed: r.id }))) return;
+  const ids = [...(toast.value && toast.value === bin.toast ? bin.ids : []), r.id];
+  say(ids.length > 1 ? t('boardsDeleted', { n: ids.length }) : t('boardDeleted', { name: titleOf(r.board) }), {
+    action: { label: t('undo'), run: () => void Promise.all(ids.map((id) => patchFromWall(id, { trashed: undefined }))) },
+  });
+  bin = { ids, toast: toast.value };
+}
+
+/** Changes a board that may have been closed meanwhile. Gives it back as it is left, or nothing if it is no longer there. */
+export async function changeBoard(id: string, change: (b: Board) => Board): Promise<Board | null> {
+  const here = () => {
+    if (board.value?.id !== id) return null;
+    commit(change(board.value));
+    return board.value;
+  };
+  return here() ?? inLine(async () => {
+    const open = here();
+    if (open) return open;
+    let left: Board | null = null;
+    await patch(id, (now) => {
+      if (now.trashed) return {};
+      left = change(now.board);
+      return { board: left, modified: Date.now() };
+    });
+    if (!left) return null;
+    tell({ saved: id });
+    if (boards.value) await loadBoards();
+    return left;
   });
 }
 

@@ -10,7 +10,7 @@ import { chalkOn, groundColor, inkOnGround, isWritable, zoneChalk } from '../mod
 import { isDrawn, originOf, stampSize, transformOf } from '../model/geometry.ts';
 import { relist, updatePieces } from '../model/ops.ts';
 import type { List, Person, Photo, Piece, Shape, Stroke, Voice } from '../model/types.ts';
-import { board, byId, commit, createBoard, editing, linking, say, select, selectedIds, tiedIds } from '../store/app.ts';
+import { board, byId, choosing, commit, createBoard, editing, hangNew, linking, say, select, selectedIds, tiedIds } from '../store/app.ts';
 import { sharp, shown } from '../store/images.ts';
 import { play, playing } from '../store/sounds.ts';
 import { stage } from './actions.ts';
@@ -211,7 +211,7 @@ function Content({ p, on }: { p: Piece; on: boolean }) {
       return (
         <>
           <Words piece={p} field="text" label={t('writeNote')} on={on} />
-          {p.start && <button type="button" class="start" onClick={() => void createBoard().then((id) => { location.hash = `#/${id}`; })}>{t('hangBoard')}</button>}
+          {p.start && <button type="button" class="start" onClick={() => void hangNew(createBoard)}>{t('hangBoard')}</button>}
         </>
       );
     case 'clip':
@@ -299,7 +299,7 @@ const PieceView = memo(function PieceView({ p }: { p: Piece }) {
       onFocus={(e) => {
         // Arriving with the keyboard, not with the hand.
         if (e.target !== e.currentTarget || !e.currentTarget.matches(':focus-visible') || linking.value) return;
-        if (!selectedIds.value.has(p.id)) select([p.id]);
+        if (!choosing.value && !selectedIds.value.has(p.id)) select([p.id]);
         stage.current?.reveal(p.id);
       }}
       onFocusOut={(e) => {
